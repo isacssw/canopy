@@ -11,6 +11,21 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # go.mod and go.sum must already be tidy; releases no longer tidy them on the fly.
+      - run: go mod tidy -diff
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.20.3
+          install-only: true
+      - name: Check GoReleaser config
+        run: |
+          # brews is deprecated upstream (homebrew_casks replaces it). Moving the tap is a separate decision,
+          # so a deprecation-only result passes with a warning and any other problem fails.
+          if ! out=$(goreleaser check 2>&1); then
+            echo "$out"
+            grep -q 'configuration is valid, but uses deprecated properties' <<<"$out" || exit 1
+            echo "::warning file=.goreleaser.yml::GoReleaser config uses deprecated properties (brews)"
+          fi
       - run: go build ./...
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v6
