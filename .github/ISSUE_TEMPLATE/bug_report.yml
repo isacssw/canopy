@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in Canopy breaks, crashes, regressed, or doesn't work as the README says.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One problem per issue. **Remove tokens, private repository names and personal paths** from anything you paste.
+        Security problems go to SECURITY.md instead. Ideas go in a feature request.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched open and closed issues and didn't find a duplicate.
+          required: true
+        - label: I removed tokens and private details from everything below.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Agent status (running, waiting, done, error)
+        - Starting, attaching to or killing an agent
+        - Worktrees (create, delete, list)
+        - Diff view or opening files in an editor
+        - Setup wizard or config
+        - canopy status (JSON)
+        - Install or update
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run canopy in a repo with two worktrees
+        2. Press r on feat/example and wait for the agent to ask a question
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: For a wrong status, paste the last lines of the agent's pane (redacted).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Canopy version
+      description: Output of `canopy --version`.
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and command
+      description: The agent you run and the `command` from your config, e.g. Claude Code (`claude`), Codex (`codex`), Aider.
+      placeholder: codex --model …
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, terminal and tmux version
+      placeholder: macOS 15.5, Ghostty, tmux 3.5a
+  - type: dropdown
+    id: nested
+    attributes:
+      label: Is Canopy running inside another tmux session?
+      options: ["No", "Yes", Not sure]
