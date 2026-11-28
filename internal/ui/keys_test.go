@@ -12,21 +12,43 @@ import (
 	"github.com/isacssw/canopy/internal/worktree"
 )
 
-// Every binding in the keymap is shown in the guide, so a new key can't be
-// added without being documented.
-func TestGuideListsEveryBinding(t *testing.T) {
+// Every binding is in `canopy --help` (the full reference); the guide teaches
+// only the core loop and stays short.
+func TestHelpListsEveryBindingAndGuideStaysShort(t *testing.T) {
 	k := newKeyMap()
 	listed := map[string]bool{}
-	for _, g := range k.guideGroups() {
+	for _, g := range k.helpGroups() {
 		for _, b := range g.Bindings {
-			listed[b.Help().Key] = true
+			listed[b.Help().Key+"|"+b.Help().Desc] = true
 		}
 	}
 	v := reflect.ValueOf(k)
 	for i := 0; i < v.NumField(); i++ {
+		name := v.Type().Field(i).Name
 		b := v.Field(i).Interface().(key.Binding)
-		if !listed[b.Help().Key] {
-			t.Errorf("binding %s (%q) is missing from the guide", v.Type().Field(i).Name, b.Help().Key)
+		if name != "Move" && !listed[b.Help().Key+"|"+b.Help().Desc] {
+			t.Errorf("binding %s (%q) is missing from --help", name, b.Help().Key)
+		}
+	}
+	n := 0
+	for _, g := range k.guideGroups() {
+		n += len(g.Bindings)
+	}
+	if n > 14 {
+		t.Errorf("the guide teaches %d keys; keep it to the core loop (≤ 14)", n)
+	}
+}
+
+// Each action has one label: the footer, palette and guide use the binding's own.
+func TestOneLabelPerAction(t *testing.T) {
+	m := paletteModel()
+	for _, c := range m.commands() {
+		if len(c.key.Keys()) == 0 {
+			continue
+		}
+		want := c.key.Help().Desc
+		if got := strings.ToLower(m.commandTitle(c)); got != want {
+			t.Errorf("palette calls %q %q, the key says %q", c.key.Help().Key, got, want)
 		}
 	}
 }
@@ -37,7 +59,7 @@ func TestHelpTextAndReadmeMatchKeymap(t *testing.T) {
 		t.Fatalf("read README: %v", err)
 	}
 	help := HelpText()
-	for _, g := range newKeyMap().guideGroups() {
+	for _, g := range newKeyMap().helpGroups() {
 		for _, b := range g.Bindings {
 			h := b.Help()
 			if !strings.Contains(help, h.Key+" ") || !strings.Contains(help, h.Desc) {
@@ -54,7 +76,7 @@ func TestGuideOverlayShowsLoopStatesAndKeys(t *testing.T) {
 	m := newTestModel(120, 70, entry{wt: worktree.Worktree{Path: "/tmp/project", Branch: "main", IsMain: true}, agent: agent.New()})
 	m.handleKey(keyMsg("?"))
 	view := m.View()
-	for _, want := range []string{"canopy", "needs you", "waiting", "Move", "Agents", "ctrl+p/:", "quit"} {
+	for _, want := range []string{"canopy", "needs you", "waiting", "Move", "Agents", "ctrl+p", "quit", "In a diff"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("guide is missing %q:\n%s", want, view)
 		}

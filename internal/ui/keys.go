@@ -6,20 +6,22 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 )
 
-// keyMap is the one place keys are defined. The footer, the `?` guide, the
-// command palette, `canopy --help` and the README table are all generated from
-// it or checked against it, so they can't drift apart.
+// keyMap is the one place keys are defined. Each binding's help text is its
+// single short label: the footer, the `?` guide, the command palette,
+// `canopy --help` and the README table all use it (tests check that), so an
+// action is called the same thing everywhere.
 type keyMap struct {
-	// Dashboard: moving around
+	// Moving around
+	Move        key.Binding // j/k as one row in the guide; Up and Down do the work
 	Up          key.Binding
 	Down        key.Binding
 	NextWaiting key.Binding
 	ScrollUp    key.Binding
 	ScrollDown  key.Binding
-	SwitchPane  key.Binding // narrow terminals: list ↔ output
 	Follow      key.Binding // back to the live end of the output
+	SwitchPane  key.Binding // narrow windows: list ↔ output
 
-	// Dashboard: actions on the selected worktree
+	// The selected worktree
 	Primary key.Binding // attach when an agent runs, otherwise run
 	Run     key.Binding
 	Attach  key.Binding
@@ -29,76 +31,91 @@ type keyMap struct {
 	Open    key.Binding
 	New     key.Binding
 	Delete  key.Binding
+	Undo    key.Binding
 	Refresh key.Binding
 
-	// App
+	// Canopy
 	Palette key.Binding
 	Theme   key.Binding
 	Help    key.Binding
 	Quit    key.Binding
 
-	// Diff view
-	DiffFocus  key.Binding
+	// Reviewing a diff (in the output pane)
+	DiffFile   key.Binding
 	DiffPage   key.Binding
 	DiffTop    key.Binding
 	DiffBottom key.Binding
 	DiffEdit   key.Binding
 	DiffClose  key.Binding
-
-	// Delete countdown
-	Undo key.Binding
 }
 
 func newKeyMap() keyMap {
+	b := func(keys []string, k, label string) key.Binding {
+		return key.NewBinding(key.WithKeys(keys...), key.WithHelp(k, label))
+	}
 	return keyMap{
-		Up:          key.NewBinding(key.WithKeys("k", "up"), key.WithHelp("↑/k", "up")),
-		Down:        key.NewBinding(key.WithKeys("j", "down"), key.WithHelp("↓/j", "down")),
-		NextWaiting: key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "next waiting agent")),
-		ScrollUp:    key.NewBinding(key.WithKeys("K", "pgup"), key.WithHelp("K/pgup", "scroll output up")),
-		ScrollDown:  key.NewBinding(key.WithKeys("J", "pgdown"), key.WithHelp("J/pgdn", "scroll output down")),
-		Follow:      key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "back to live output")),
-		SwitchPane:  key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "list ↔ output")),
+		Move:        b([]string{"j", "k", "down", "up"}, "j/k", "move"),
+		Up:          b([]string{"k", "up"}, "k/↑", "up"),
+		Down:        b([]string{"j", "down"}, "j/↓", "down"),
+		NextWaiting: b([]string{"w"}, "w", "next waiting"),
+		ScrollUp:    b([]string{"K", "pgup"}, "K/pgup", "scroll up"),
+		ScrollDown:  b([]string{"J", "pgdown"}, "J/pgdn", "scroll down"),
+		Follow:      b([]string{"G"}, "G", "live"),
+		SwitchPane:  b([]string{"tab"}, "tab", "list/output"),
 
-		Primary: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "attach / run")),
-		Run:     key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "run")),
-		Attach:  key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "attach")),
-		Send:    key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "reply to waiting agent")),
-		Kill:    key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "stop agent")),
-		Diff:    key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "review diff")),
-		Open:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in editor")),
-		New:     key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new worktree")),
-		Delete:  key.NewBinding(key.WithKeys("D"), key.WithHelp("D", "delete worktree")),
-		Refresh: key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh list")),
+		Primary: b([]string{"enter"}, "⏎", "attach / run"),
+		Run:     b([]string{"r"}, "r", "run"),
+		Attach:  b([]string{"a"}, "a", "attach"),
+		Send:    b([]string{"i"}, "i", "reply"),
+		Kill:    b([]string{"x"}, "x", "stop"),
+		Diff:    b([]string{"d"}, "d", "diff"),
+		Open:    b([]string{"o"}, "o", "editor"),
+		New:     b([]string{"n"}, "n", "new"),
+		Delete:  b([]string{"D"}, "D", "delete"),
+		Undo:    b([]string{"u", "esc"}, "u", "undo"),
+		Refresh: b([]string{"R"}, "R", "refresh"),
 
-		Palette: key.NewBinding(key.WithKeys("ctrl+p", ":"), key.WithHelp("ctrl+p/:", "commands")),
-		Theme:   key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "change theme")),
-		Help:    key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "guide & keys")),
-		Quit:    key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit · agents keep running")),
+		Palette: b([]string{"ctrl+p", ":"}, "ctrl+p", "commands"),
+		Theme:   b([]string{"t"}, "t", "theme"),
+		Help:    b([]string{"?"}, "?", "help"),
+		Quit:    b([]string{"q", "ctrl+c"}, "q", "quit"),
 
-		DiffFocus:  key.NewBinding(key.WithKeys("tab", "enter"), key.WithHelp("tab", "switch files/patch")),
-		DiffPage:   key.NewBinding(key.WithKeys("J", "K", "pgdown", "pgup"), key.WithHelp("J/K", "scroll patch faster")),
-		DiffTop:    key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "top of patch")),
-		DiffBottom: key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "bottom of patch")),
-		DiffEdit:   key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit file at change")),
-		DiffClose:  key.NewBinding(key.WithKeys("esc", "q", "d"), key.WithHelp("esc", "back to agents")),
-
-		Undo: key.NewBinding(key.WithKeys("u", "esc"), key.WithHelp("u", "undo delete")),
+		DiffFile:   b([]string{"]", "["}, "[ ]", "file"),
+		DiffPage:   b([]string{"J", "K", "pgdown", "pgup"}, "J/K", "scroll"),
+		DiffTop:    b([]string{"g"}, "g", "top"),
+		DiffBottom: b([]string{"G"}, "G", "bottom"),
+		DiffEdit:   b([]string{"e"}, "e", "edit"),
+		DiffClose:  b([]string{"esc", "q", "d"}, "esc", "back"),
 	}
 }
 
-// keyGroup is a titled list of bindings, used by the guide and `--help`.
+// keyGroup is a titled list of bindings.
 type keyGroup struct {
 	Title    string
 	Bindings []key.Binding
 }
 
-// guideGroups lists every binding, grouped the way the guide shows them.
+// guideGroups are the keys the `?` guide teaches: the core loop. The rest is
+// in the command palette and `canopy --help`.
 func (k keyMap) guideGroups() []keyGroup {
+	return []keyGroup{
+		{"Move", []key.Binding{k.Move, k.NextWaiting}},
+		{"Agents", []key.Binding{k.Primary, k.Send, k.Kill}},
+		{"Worktrees", []key.Binding{k.New, k.Diff, k.Open, k.Delete}},
+		{"Canopy", []key.Binding{k.Palette, k.Theme, k.Quit}},
+	}
+}
+
+// diffKeys are the keys shown on the guide's "In a diff" line.
+func (k keyMap) diffKeys() []key.Binding { return []key.Binding{k.DiffFile, k.DiffEdit, k.DiffClose} }
+
+// helpGroups is every binding, for `canopy --help` and the README.
+func (k keyMap) helpGroups() []keyGroup {
 	return []keyGroup{
 		{"Move", []key.Binding{k.Up, k.Down, k.NextWaiting, k.ScrollDown, k.ScrollUp, k.Follow, k.SwitchPane}},
 		{"Agents", []key.Binding{k.Primary, k.Run, k.Attach, k.Send, k.Kill}},
 		{"Worktrees", []key.Binding{k.New, k.Diff, k.Open, k.Delete, k.Undo, k.Refresh}},
-		{"Diff view", []key.Binding{k.DiffFocus, k.DiffPage, k.DiffTop, k.DiffBottom, k.DiffEdit, k.DiffClose}},
+		{"Reviewing a diff", []key.Binding{k.DiffFile, k.DiffPage, k.DiffTop, k.DiffBottom, k.DiffEdit, k.DiffClose}},
 		{"Canopy", []key.Binding{k.Palette, k.Theme, k.Help, k.Quit}},
 	}
 }
@@ -106,7 +123,7 @@ func (k keyMap) guideGroups() []keyGroup {
 // HelpText renders every key binding as plain text for `canopy --help`.
 func HelpText() string {
 	var b strings.Builder
-	for _, g := range newKeyMap().guideGroups() {
+	for _, g := range newKeyMap().helpGroups() {
 		b.WriteString("  " + g.Title + "\n")
 		for _, kb := range g.Bindings {
 			h := kb.Help()

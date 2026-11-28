@@ -55,24 +55,6 @@ func needEntry(m *Model) (bool, string) {
 func (m *Model) commands() []command {
 	k := m.keys
 	cmds := []command{
-		{title: "Run agent", key: k.Run, avail: func(m *Model) (bool, string) {
-			if ok, why := needEntry(m); !ok {
-				return ok, why
-			}
-			if isActive(m.selected().agent.Status()) {
-				return false, "already running"
-			}
-			return true, ""
-		}, run: func(m *Model) tea.Cmd { return m.startRun() }},
-		{title: "Attach to agent", key: k.Attach, avail: func(m *Model) (bool, string) {
-			if ok, why := needEntry(m); !ok {
-				return ok, why
-			}
-			if m.selected().agent.SessionName() == "" {
-				return false, "no agent"
-			}
-			return true, ""
-		}, run: func(m *Model) tea.Cmd { return m.attachAgent() }},
 		{title: "Reply to waiting agent", key: k.Send, avail: func(m *Model) (bool, string) {
 			if ok, why := needEntry(m); !ok {
 				return ok, why
@@ -93,6 +75,24 @@ func (m *Model) commands() []command {
 			m.enterInput(modeSendInput, "")
 			return nil
 		}},
+		{title: "Run agent", key: k.Run, avail: func(m *Model) (bool, string) {
+			if ok, why := needEntry(m); !ok {
+				return ok, why
+			}
+			if isActive(m.selected().agent.Status()) {
+				return false, "already running"
+			}
+			return true, ""
+		}, run: func(m *Model) tea.Cmd { return m.startRun() }},
+		{title: "Attach to agent", key: k.Attach, avail: func(m *Model) (bool, string) {
+			if ok, why := needEntry(m); !ok {
+				return ok, why
+			}
+			if m.selected().agent.SessionName() == "" {
+				return false, "no agent"
+			}
+			return true, ""
+		}, run: func(m *Model) tea.Cmd { return m.attachAgent() }},
 		{title: "Stop agent", key: k.Kill, avail: func(m *Model) (bool, string) {
 			if ok, why := needEntry(m); !ok {
 				return ok, why
@@ -121,15 +121,7 @@ func (m *Model) commands() []command {
 			}
 			return true, ""
 		}, run: func(m *Model) tea.Cmd { return m.openDiffFileInEditor() }},
-		{title: "Switch files / patch", key: short(k.DiffFocus, "tab", ""), where: inDiff, avail: always, run: func(m *Model) tea.Cmd {
-			if m.diffFocus == diffFocusFiles {
-				m.diffFocus = diffFocusPatch
-			} else {
-				m.diffFocus = diffFocusFiles
-			}
-			return nil
-		}},
-		{title: "Back to agents", key: short(k.DiffClose, "esc", ""), where: inDiff, avail: always, run: func(m *Model) tea.Cmd {
+		{title: "Back to agents", key: k.DiffClose, where: inDiff, avail: always, run: func(m *Model) tea.Cmd {
 			m.mode = modeNormal
 			return nil
 		}},
@@ -148,10 +140,7 @@ func (m *Model) commands() []command {
 				return false, "main can't be deleted"
 			}
 			return true, ""
-		}, run: func(m *Model) tea.Cmd {
-			m.mode = modeConfirmDelete
-			return nil
-		}},
+		}, run: func(m *Model) tea.Cmd { return m.startDelete() }},
 		{title: "Refresh worktrees", key: k.Refresh, avail: always, run: func(m *Model) tea.Cmd { return m.refreshWorktrees() }},
 		{title: "Change theme…", key: k.Theme, where: everywhere, avail: always, run: func(m *Model) tea.Cmd {
 			m.openThemePicker()
@@ -227,7 +216,14 @@ func (m *Model) filterCommands(query string, fromDiff bool) []paletteItem {
 		if !c.in(where) {
 			continue
 		}
-		score, idx, ok := fuzzyMatch(query, c.title)
+		// Search the label shown (Reply, Diff, Editor…) and the longer
+		// description behind it (Review diff, Open worktree in editor…).
+		score, idx, ok := fuzzyMatch(query, m.commandTitle(c))
+		if !ok {
+			if score, _, ok = fuzzyMatch(query, c.title); ok {
+				idx = nil
+			}
+		}
 		if !ok {
 			continue
 		}

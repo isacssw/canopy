@@ -169,3 +169,50 @@ Final: both members at 8.5 overall after the 5-round cap; clarity 9 / 8.5.
 - **Per-agent "last activity" timestamps, rename worktree, filter in the list** (deferred: new features, out of scope).
 - **Diff view single-pane mode below 60 columns** (deferred).
 - **Mouse in overlays** (deferred).
+
+---
+
+# Part 2 (CANOPY-4b): structure and UX
+
+Isac's review of PR #45: it looks and feels better and the colours are mostly fixed, but structure and UX
+didn't improve much. These rounds rethink the key parts with real variations and add a **structure/UX**
+score next to overall and clarity.
+
+## Round 6: variations, council picks, shipped design scored
+
+Variations (real captures, 120×34, 7 worktrees, one part changed at a time): `docs/ux/captures/round-6/variants/`.
+
+| Part | A (shipped) | B | C |
+|---|---|---|---|
+| Worktree list | flat, blank line between rows | grouped under "Needs you / Failed / Running / Idle / Finished" | compact rows, selected row expands with a meta line |
+| Attention | ▲ in place, `w` | waiting rows pinned to the top | waiting rows show the question |
+| Header | brand, counts on overflow | none | "▲ 2 need you  w" |
+| Footer | 2–4 context keys + `? help` | plus a mode tag | primary key only |
+| Output context | no title side by side | title strip (branch, state, base, agent) | — |
+| Focus / split | list always focused, ~30/70 | ~24% list, `tab` focuses output | output focus collapses the list to a rail |
+| Diff | separate full screen | inline in the output pane, list stays | unified full-screen stream |
+| Create | centred two-step card | one-line footer prompt | auto-start the agent after create |
+| Labels | ad-hoc footer words, verbose palette | terse one word (a) | explicit two words (b) |
+| Guide | full | trimmed, palette for the rest | 10 essentials |
+| Gruvbox selection | #32302f | bg1 #3c3836 | #45403d |
+
+Scores for the shipped design: **Claude 8 · clarity 8.5 · structure/UX 7**, **Gemini 7 · clarity 8 · structure/UX 6**.
+
+| Part | Claude | Gemini | Chosen | Why (tie-break: what removes more) |
+|---|---|---|---|---|
+| List | C compact (meta line trimmed) — grouped is clutter, groups make rows jump | B grouped — C's expanding row jitters | **compact flat rows, stable order, no second line** | both want density; Claude's "rows must not move" and Gemini's "no jitter" both rule out grouping and expansion |
+| Attention | A — pinned is harmful (rows move under the cursor) | B via grouping | **A + header count** | stability wins; triage comes from the header and `w` |
+| Header | C, terse "▲ 2  w" | C only when a waiting row is hidden | **"▲ 2  w" only when a waiting agent isn't visible** | one signal per event (round 3 rule) |
+| Footer | A | A | **A** | agreed; B and C harmful |
+| Output context | A, strip only in single pane | A | **A** (single pane keeps its title) | agreed |
+| Focus / split | A modeless + narrower list | B toggle + narrower list | **modeless, ~25% list** | both want the narrower list; Claude: a focus mode the loop doesn't need |
+| Diff | B inline | B inline | **B inline**, file list capped, `D` offered | agreed |
+| Create | B + C | B + C, one step | **one-step footer prompt, auto-start** | agreed |
+| Labels | a, "next waiting" | a, contextual ⏎ | **a, with ⏎ attach/run, aliases for search** | agreed |
+| Guide | C fixed | B (C harmful) | **B trimmed, fixed** | B carries the fixes both asked for |
+| Gruvbox | b | a | **#403a36 between them** (info #8ec5b0, error #ff8a75) | visible step, warmth kept, ≥ 4.5:1 |
+
+Structural blockers both raised beyond the variants: **reply** should be the same inline footer prompt as
+create (the card hides the question it answers); **delete** double-gates a reversible action (modal + undo),
+so drop the modal and keep the 5 s undo; clean-up should be reachable from review (`D` in the diff).
+Deferred: an initial task prompt on create, per-row change counts (needs a git call per worktree).

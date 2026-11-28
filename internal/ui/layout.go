@@ -48,7 +48,7 @@ func (m *Model) layout() layout {
 		l.outputContentW = m.width - 4 // 2 cells each side, like the header
 		return l
 	}
-	w := min(max(m.width*30/100, 26), 40)
+	w := min(max(m.width*25/100, 24), 36)
 	if m.cfg != nil && m.cfg.LeftPanelWidth >= 20 {
 		w = m.cfg.LeftPanelWidth
 	}
@@ -60,23 +60,23 @@ func (m *Model) layout() layout {
 }
 
 type diffGeometry struct {
-	filesW, patchW, patchContentW, bodyH, patchBodyH int
+	patchContentW, patchBodyH, fileRows int
 }
 
+// maxDiffFileRows is how many files the diff lists above the patch before
+// collapsing the rest into "… N more".
+const maxDiffFileRows = 3
+
+// diffLayout is the geometry of the diff inside the output pane: a short
+// file list, a blank row, then the patch.
 func (m *Model) diffLayout() diffGeometry {
-	g := diffGeometry{}
-	g.bodyH = max(3, m.height-3)
-	g.patchBodyH = max(1, g.bodyH-3)
-	longest := 10
-	for _, f := range m.diffFiles {
-		longest = max(longest, ansi.StringWidth(f.Name)+14)
+	l := m.layout()
+	g := diffGeometry{patchContentW: max(1, l.outputContentW)}
+	g.fileRows = min(len(m.diffFiles), maxDiffFileRows)
+	if len(m.diffFiles) > maxDiffFileRows {
+		g.fileRows++
 	}
-	g.filesW = min(max(longest, 26), min(50, m.width*40/100))
-	if m.width < singlePaneWidth {
-		g.filesW = max(m.width/2, 20)
-	}
-	g.patchW = max(10, m.width-g.filesW-1)
-	g.patchContentW = max(1, g.patchW-4) // 3 cells left, 1 right
+	g.patchBodyH = max(1, l.outputBodyH-g.fileRows-1)
 	return g
 }
 

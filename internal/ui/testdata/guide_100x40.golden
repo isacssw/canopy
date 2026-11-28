@@ -1,40 +1,40 @@
   canopy  project
 
-▌ ○ main                      │  No agent running
-                              │
-  ▲ feat/retry-backoff        │
-                              │
-  ● fix╭────────────────────────────────────────────────────────────────────────────────────╮
+▌ ○ main                 │  No agent running
+  ▲ feat/retry-backoff   │
+  ● fix/login-timeout    │
+  ✓ feat/a-v…e-support   │
+  ✗ chore/deps           │
+                         │
+                         │
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
        │                                                                                    │
-  ✓ fea│  n worktree → ⏎ agent → ▲ needs you → i/a answer → d review                        │
+       │  n new → ▲ needs you → i reply · ⏎ attach → d diff → D delete                      │
        │                                                                                    │
-  ✗ cho│  ○ idle   ● running   ▲ waiting   ✓ done   ✗ error                                 │
+       │  ○ idle   ● running   ▲ waiting   ✓ done   ✗ error                                 │
        │                                                                                    │
-       │  Move                                     Agents                                   │
-       │  ↑/k       up                             enter     attach / run                   │
-       │  ↓/j       down                           r         run                            │
-       │  w         next waiting agent             a         attach                         │
-       │  J/pgdn    scroll output down             i         reply to waiting agent         │
-       │  K/pgup    scroll output up               x         stop agent                     │
-       │  G         back to live output                                                     │
-       │  tab       list ↔ output                  Diff view                                │
-       │                                           tab       switch files/patch             │
-       │  Worktrees                                J/K       scroll patch faster            │
-       │  n         new worktree                   g         top of patch                   │
-       │  d         review diff                    G         bottom of patch                │
-       │  o         open in editor                 e         edit file at change            │
-       │  D         delete worktree                esc       back to agents                 │
-       │  u         undo delete                                                             │
-       │  R         refresh list                   Canopy                                   │
-       │                                           ctrl+p/:  commands                       │
-       │                                           t         change theme                   │
-       │                                           ?         guide & keys                   │
-       │                                           q         quit · agents keep running     │
+       │  Move                                     Worktrees                                │
+       │  j/k       move                           n         new                            │
+       │  w         next waiting                   d         diff                           │
+       │                                           o         editor                         │
+       │  Agents                                   D         delete                         │
+       │  ⏎         attach / run                                                            │
+       │  i         reply                          Canopy                                   │
+       │  x         stop                           ctrl+p    commands                       │
+       │                                           t         theme                          │
+       │                                           q         quit                           │
+       │                                                                                    │
+       │  In a diff   [ ] file   e edit   esc back                                          │
+       │  Everything else is in ctrl+p and canopy --help.                                   │
        │                                                                                    │
        ╰────────────────────────────────────────────────────────────────────────────────────╯
-                              │
-                              │
-                              │
-                              │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
 
-  ⏎ run   n new   w next ▲   ? help
+  ⏎ run   n new   w next waiting   ? help

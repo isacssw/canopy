@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -37,11 +38,10 @@ func (m *Model) guideWidth() int { return m.cardWidth(80) }
 // guideLines is the guide's scrollable content, w cells wide.
 func (m *Model) guideLines(w int) []string {
 	arrow := m.st.subtle.Render(" → ")
-	loop := m.st.key("n") + " " + m.st.muted.Render("worktree") + arrow +
-		m.st.key("⏎") + " " + m.st.muted.Render("agent") + arrow +
-		m.st.warn.Render(stateIcon(agent.StatusWaiting)) + " " + m.st.muted.Render("needs you") + arrow +
-		m.st.key("i") + m.st.muted.Render("/") + m.st.key("a") + " " + m.st.muted.Render("answer") + arrow +
-		m.st.key("d") + " " + m.st.muted.Render("review")
+	k := m.keys
+	step := func(b key.Binding) string { return m.st.key(b.Help().Key) + " " + m.st.muted.Render(b.Help().Desc) }
+	loop := step(k.New) + arrow + m.st.warn.Render(stateIcon(agent.StatusWaiting)) + " " + m.st.muted.Render("needs you") + arrow +
+		step(k.Send) + m.st.subtle.Render(" · ") + step(as(k.Primary, "attach")) + arrow + step(k.Diff) + arrow + step(k.Delete)
 
 	var states []string
 	for _, s := range []agent.Status{agent.StatusIdle, agent.StatusRunning, agent.StatusWaiting, agent.StatusDone, agent.StatusError} {
@@ -58,13 +58,13 @@ func (m *Model) guideLines(w int) []string {
 		}
 		return append(out, "")
 	}
-	groups := m.keys.guideGroups() // Move, Agents, Worktrees, Diff view, Canopy
-	if w >= 70 {
+	groups := m.keys.guideGroups() // Move, Agents, Worktrees, Canopy
+	if w >= 56 {
 		colW := (w - 3) / 2
 		var left, right []string
-		// Balanced by height: Move, Worktrees | Agents, Diff view, Canopy.
+		// Balanced by height: Move, Agents | Worktrees, Canopy.
 		for i, g := range groups {
-			if i == 1 || i == 3 || i == 4 {
+			if i >= 2 {
 				right = append(right, render(g, colW)...)
 			} else {
 				left = append(left, render(g, colW)...)
@@ -88,7 +88,13 @@ func (m *Model) guideLines(w int) []string {
 	for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return lines
+	var diff []string
+	for _, b := range m.keys.diffKeys() {
+		diff = append(diff, m.st.key(b.Help().Key)+" "+m.st.muted.Render(b.Help().Desc))
+	}
+	return append(lines, "",
+		m.st.title.Render("In a diff")+"   "+strings.Join(diff, "   "),
+		m.st.muted.Render("Everything else is in ")+m.st.key(m.keys.Palette.Help().Key)+m.st.muted.Render(" and canopy --help."))
 }
 
 // syncGuide sizes the guide viewport for the current terminal.
@@ -171,7 +177,7 @@ func (m *Model) paletteRow(it paletteItem, sel bool, w int) string {
 		matched[i] = true
 	}
 	var title strings.Builder
-	for i, r := range []rune(it.cmd.title) {
+	for i, r := range []rune(m.commandTitle(it.cmd)) {
 		if matched[i] {
 			title.WriteString(hl.Render(string(r)))
 		} else {
@@ -214,33 +220,6 @@ func (m *Model) renderThemeCard() string {
 
 // ── Input cards ──────────────────────────────────────────────────────────────
 
-func (m *Model) inputLine(w int) string {
-	m.input.Width = w - 3
-	return m.st.accent.Render("› ") + m.input.View()
-}
-
-func (m *Model) renderInputCard() string {
-	w := m.cardWidth(52)
-	var lines []string
-	switch m.mode {
-	case modeNewWorktree:
-		lines = []string{m.st.cardHead.Render("New worktree"), "", m.inputLine(w), "", m.hints("⏎", "next", "esc", "cancel")}
-	case modeNewWorktreeBase:
-		lines = []string{m.st.cardHead.Render(m.newBranch) + m.st.muted.Render("  from"), "", m.inputLine(w), "", m.hints("⏎", "create", "esc", "back")}
-	case modeSendInput:
-		e := m.selected()
-		lines = []string{m.st.cardHead.Render("Reply to " + branchLabel(e.wt))}
-		if ctx := lastLines(ansi.Strip(e.agent.Snapshot()), 5); len(ctx) > 0 {
-			lines = append(lines, "")
-			for _, l := range ctx {
-				lines = append(lines, m.st.muted.Render(l))
-			}
-		}
-		lines = append(lines, "", m.inputLine(w), "", m.hints("⏎", "send", "esc", "cancel"))
-	}
-	return m.card(lines, w)
-}
-
 // lastLines is the agent's last block of output (up to n lines, stopping at a
 // blank line), which is the question it's waiting on.
 func lastLines(s string, n int) []string {
@@ -258,19 +237,6 @@ func lastLines(s string, n int) []string {
 		out = append([]string{l}, out...)
 	}
 	return out
-}
-
-func (m *Model) renderConfirmDeleteCard() string {
-	w := m.cardWidth(44)
-	e := m.selected()
-	lines := []string{
-		m.st.errorS.Render("Delete " + branchLabel(e.wt) + "?"),
-		m.st.muted.Render("folder, branch and agent · 5s to undo"),
-		"",
-		m.st.keyAs("y", m.st.errorS) + " " + m.st.muted.Render("delete") + "   " + m.st.keyAs("n", m.st.title) + " " + m.st.muted.Render("keep"),
-	}
-	card := m.st.card.BorderForeground(m.theme.Error)
-	return card.Render(fitBlock(strings.Join(lines, "\n"), w, len(lines)))
 }
 
 func (m *Model) renderAgentPickerCard() string {
@@ -317,4 +283,15 @@ func (m *Model) entryAtY(y int) int {
 		return -1
 	}
 	return idx
+}
+
+// commandTitle is what the palette shows: a keyed command uses its key's one
+// label (so palette, footer and guide say the same thing); a palette-only
+// command uses its title.
+func (m *Model) commandTitle(c command) string {
+	d := c.key.Help().Desc
+	if len(c.key.Keys()) == 0 || d == "" {
+		return c.title
+	}
+	return strings.ToUpper(d[:1]) + d[1:]
 }

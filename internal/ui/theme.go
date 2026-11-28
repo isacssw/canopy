@@ -62,9 +62,9 @@ var builtinThemes = []Theme{
 	},
 	{
 		Name: "gruvbox", Label: "Gruvbox Dark", Dark: true,
-		Bg: "#282828", Surface: "#1d2021", SelBg: "#32302f", Border: "#504945", Subtle: "#7c6f64",
+		Bg: "#282828", Surface: "#1d2021", SelBg: "#403a36", Border: "#504945", Subtle: "#7c6f64",
 		Muted: "#bdae93", Fg: "#ebdbb2", Accent: "#8ec07c",
-		Success: "#b8bb26", Info: "#83a598", Warn: "#fabd2f", Error: "#ff6655",
+		Success: "#b8bb26", Info: "#8ec5b0", Warn: "#fabd2f", Error: "#ff8a75",
 	},
 	{
 		Name: "nord", Label: "Nord", Dark: true,

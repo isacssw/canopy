@@ -49,7 +49,6 @@ const (
 	modeNewWorktreeBase
 	modeSendInput
 	modeDiff
-	modeConfirmDelete
 	modeAgentPicker
 	modeHelp
 	modePalette
@@ -61,11 +60,13 @@ const (
 type agentChangedMsg struct{ wtPath string }
 type worktreesRefreshedMsg struct {
 	entries []entry
+	start   bool   // start the agent in selPath once it's listed
 	done    string // optional success message, e.g. "created feat/x"
 	selPath string // optional path to select after the refresh
 }
 type errMsg struct{ err error }
 type diffReadyMsg struct {
+	path     string
 	result   worktree.DiffResult
 	branch   string
 	keepFile string // re-select this file after a reload
@@ -76,13 +77,6 @@ type editorDoneMsg struct {
 	err  error
 }
 type toastExpiredMsg struct{ id int }
-
-type diffFocus int
-
-const (
-	diffFocusFiles diffFocus = iota
-	diffFocusPatch
-)
 
 type deleteCountdownMsg struct{ id, secsLeft int }
 
@@ -121,7 +115,6 @@ type Model struct {
 	// Diff view state
 	diffFiles      []worktree.DiffFile
 	diffCursor     int
-	diffFocus      diffFocus
 	diffBranch     string
 	diffFileVP     viewport.Model
 	diffFileScroll int // scroll offset for file list panel
@@ -211,13 +204,21 @@ func newTextInput(limit int) textinput.Model {
 	return ti
 }
 
+// visibleRows is how many worktrees the list shows.
+func (m *Model) visibleRows(l layout) int {
+	if m.listPerPage > 0 {
+		return m.listPerPage
+	}
+	return max(1, l.bodyH-1)
+}
+
 // rowVisible reports whether worktree i is drawn in the list right now.
 func (m *Model) rowVisible(i int) bool {
 	l := m.layout()
-	if l.tooSmall || (l.single && m.showOutput) || m.mode != modeNormal {
+	if l.tooSmall || (l.single && (m.showOutput || m.showingDiff())) {
 		return false
 	}
-	return i >= m.worktreeScroll && i < m.worktreeScroll+rowsPerPage(l.bodyH-1)
+	return i >= m.worktreeScroll && i < m.worktreeScroll+m.visibleRows(l)
 }
 
 func (m *Model) SetProgram(p *tea.Program) { m.program = p }
@@ -327,6 +328,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncOutputViewport()
 		if msg.done != "" {
 			m.stopBusy()
+			if msg.start && m.selected() != nil && m.selected().wt.Path == msg.selPath {
+				return m, tea.Batch(m.notify(toastSuccess, msg.done), m.startRun())
+			}
 			return m, m.notify(toastSuccess, msg.done)
 		}
 		return m, nil
@@ -340,11 +344,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if e.prevStatus != agent.StatusWaiting && newStatus == agent.StatusWaiting {
 				if idx != m.cursor {
 					e.unread = true
-					// The row's ▲ is the signal; a message only when the row can't be seen.
-					if !m.rowVisible(idx) {
-						cmd = m.notify(toastWarn, branchLabel(e.wt)+" waiting · w")
-						m.toast.path = e.wt.Path
-					}
+					// The row's ▲ is the signal, and the header's "▲ n  w" when the
+					// row is out of view; no extra message.
 				}
 				fmt.Fprint(os.Stderr, "\a") // bell — stderr safe; Bubbletea owns stdout
 			}
@@ -391,6 +392,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case diffReadyMsg:
 		m.stopBusy()
+		if sel := m.selected(); sel == nil || (msg.path != "" && sel.wt.Path != msg.path) {
+			return m, nil // the cursor moved on before this diff arrived
+		}
+		if m.mode != modeNormal && m.mode != modeDiff {
+			return m, nil
+		}
 		m.diffFiles = msg.result.Files
 		m.diffCursor = 0
 		if msg.keepFile != "" {
@@ -400,7 +407,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		} else {
-			m.diffFocus = diffFocusFiles
 			m.diffFileScroll = 0
 		}
 		m.diffBranch = msg.branch
@@ -457,14 +463,19 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleGuideKey(msg)
 
 	case modeNewWorktree:
+		// One step: ⏎ creates from the default base and starts the agent;
+		// tab edits the base first.
 		switch msg.String() {
-		case "enter":
+		case "enter", "tab":
 			m.newBranch = strings.TrimSpace(m.input.Value())
 			if m.newBranch == "" {
 				return m, nil
 			}
-			m.enterInput(modeNewWorktreeBase, "main")
-			return m, nil
+			if msg.String() == "tab" {
+				m.enterInput(modeNewWorktreeBase, m.defaultBase())
+				return m, nil
+			}
+			return m, m.createWorktree(m.newBranch, m.defaultBase())
 		case "esc":
 			m.mode = modeNormal
 			return m, nil
@@ -475,10 +486,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			base := strings.TrimSpace(m.input.Value())
 			if base == "" {
-				base = "main"
+				base = m.defaultBase()
 			}
 			return m, m.createWorktree(m.newBranch, base)
-		case "esc":
+		case "esc", "tab":
 			m.enterInput(modeNewWorktree, m.newBranch)
 			return m, nil
 		}
@@ -494,28 +505,6 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case "esc":
-			m.mode = modeNormal
-			return m, nil
-		}
-
-	case modeConfirmDelete:
-		switch msg.String() {
-		case "y", "Y":
-			e := m.selected()
-			m.pendingDelete = &pendingDeleteState{
-				wtPath:   e.wt.Path,
-				branch:   e.wt.Branch,
-				ag:       e.agent,
-				secsLeft: 5,
-				id:       m.toastSeq + 1,
-			}
-			m.toastSeq++
-			id := m.pendingDelete.id
-			m.mode = modeNormal
-			return m, tea.Tick(time.Second, func(t time.Time) tea.Msg {
-				return deleteCountdownMsg{id: id, secsLeft: 4}
-			})
-		default:
 			m.mode = modeNormal
 			return m, nil
 		}
@@ -599,37 +588,31 @@ func (m *Model) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// handleDiffKey handles keys while the output pane shows the selected
+// worktree's diff. It's modeless: j/k still move between worktrees (showing
+// the next one's diff), [ ] step through files and J/K scroll the patch.
 func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := m.keys
 	switch {
 	case key.Matches(msg, k.DiffClose):
 		m.mode = modeNormal
-	case key.Matches(msg, k.DiffFocus):
-		if msg.String() == "enter" {
-			m.diffFocus = diffFocusPatch
-		} else if m.diffFocus == diffFocusFiles {
-			m.diffFocus = diffFocusPatch
+	case key.Matches(msg, k.Down), key.Matches(msg, k.Up):
+		before := m.cursor
+		if key.Matches(msg, k.Down) {
+			m.moveCursor(1)
 		} else {
-			m.diffFocus = diffFocusFiles
+			m.moveCursor(-1)
 		}
-	case key.Matches(msg, k.Down):
-		if m.diffFocus == diffFocusFiles {
-			if m.diffCursor < len(m.diffFiles)-1 {
-				m.diffCursor++
-				m.syncDiffViewport()
-			}
-		} else {
-			m.diffFileVP.ScrollDown(1)
+		if m.cursor != before {
+			return m, m.openDiff("")
 		}
-	case key.Matches(msg, k.Up):
-		if m.diffFocus == diffFocusFiles {
-			if m.diffCursor > 0 {
-				m.diffCursor--
-				m.syncDiffViewport()
-			}
-		} else {
-			m.diffFileVP.ScrollUp(1)
+	case key.Matches(msg, k.DiffFile):
+		if msg.String() == "]" && m.diffCursor < len(m.diffFiles)-1 {
+			m.diffCursor++
+		} else if msg.String() == "[" && m.diffCursor > 0 {
+			m.diffCursor--
 		}
+		m.syncDiffViewport()
 	case key.Matches(msg, k.DiffPage):
 		if msg.String() == "K" || msg.String() == "pgup" {
 			m.diffFileVP.ScrollUp(max(3, m.diffFileVP.Height/2))
@@ -646,7 +629,7 @@ func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pendingDelete = nil
 		return m, m.notify(toastInfo, "delete undone")
 	default:
-		// e, o, t, ? and the rest come from the same command table as the palette.
+		// e, o, D, t, ? and the rest come from the same command table as the palette.
 		if cmd, ok := m.dispatchKey(msg, true); ok {
 			return m, cmd
 		}
@@ -813,6 +796,29 @@ func (m *Model) nextWaitingIndex() int {
 
 func isActive(s agent.Status) bool {
 	return s == agent.StatusRunning || s == agent.StatusWaiting
+}
+
+// startDelete begins the 5-second undoable delete of the selected worktree.
+// There's no confirmation step: the countdown is the safety net.
+func (m *Model) startDelete() tea.Cmd {
+	e := m.selected()
+	if e == nil {
+		return nil
+	}
+	m.toastSeq++
+	m.pendingDelete = &pendingDeleteState{wtPath: e.wt.Path, branch: e.wt.Branch, ag: e.agent, secsLeft: 5, id: m.toastSeq}
+	id := m.pendingDelete.id
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return deleteCountdownMsg{id: id, secsLeft: 4} })
+}
+
+// defaultBase is the branch new worktrees start from: the main worktree's.
+func (m *Model) defaultBase() string {
+	for _, e := range m.entries {
+		if e.wt.IsMain && e.wt.Branch != "" {
+			return e.wt.Branch
+		}
+	}
+	return "main"
 }
 
 func (m *Model) startRun() tea.Cmd {

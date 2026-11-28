@@ -35,21 +35,9 @@ func (m *Model) frame() string {
 		return fitBlock(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, msg), m.width, m.height)
 	}
 
-	baseMode := m.mode
-	switch m.mode {
-	case modePalette, modeThemePicker, modeHelp:
-		baseMode = m.paletteFrom
-	}
-	var base string
-	if baseMode == modeDiff {
-		base = m.renderDiff()
-	} else {
-		base = m.renderDashboard(l)
-	}
-
+	base := m.renderDashboard(l)
 	switch m.mode {
 	case modeThemePicker:
-		// No dimming: the point is to see the theme on the real UI.
 		// Bottom right, where agent output is usually empty, so the live preview
 		// isn't cut mid-word; one column of air on its left.
 		card := lipgloss.NewStyle().PaddingLeft(1).Render(m.renderThemeCard())
@@ -61,35 +49,43 @@ func (m *Model) frame() string {
 		return centerOverlay(m.dim(base), m.renderPaletteCard(), m.width, m.height, true)
 	case modeAgentPicker:
 		return centerOverlay(m.dim(base), m.renderAgentPickerCard(), m.width, m.height, false)
-	case modeNewWorktree, modeNewWorktreeBase, modeSendInput:
-		return centerOverlay(m.dim(base), m.renderInputCard(), m.width, m.height, false)
-	case modeConfirmDelete:
-		return centerOverlay(m.dim(base), m.renderConfirmDeleteCard(), m.width, m.height, false)
 	}
 	return base
 }
 
 // ── Dashboard ────────────────────────────────────────────────────────────────
 
+// showingDiff reports whether the output pane shows the selected worktree's
+// diff (also under an overlay opened from it).
+func (m *Model) showingDiff() bool {
+	return m.mode == modeDiff || (m.paletteFrom == modeDiff && (m.mode == modePalette || m.mode == modeHelp || m.mode == modeThemePicker))
+}
+
 func (m *Model) renderDashboard(l layout) string {
-	// The list shows every agent's state; the header counts only add something
-	// when some rows are scrolled out of view.
-	summary := ""
-	if len(m.entries) > rowsPerPage(l.bodyH-1) || l.single && m.showOutput {
-		summary = m.statusSummary()
+	header := m.renderHeader(m.headerContext(), m.hiddenWaiting())
+	right := func(w, h int) string {
+		if m.showingDiff() {
+			return m.renderDiffPane(w, h)
+		}
+		return m.renderOutputPane(w, h)
 	}
-	header := m.renderHeader(m.repoName(), summary)
 	var body string
 	switch {
-	case l.single && m.showOutput:
-		body = m.renderOutputPane(l.outputW, l.bodyH)
+	case l.single && (m.showOutput || m.showingDiff()):
+		body = right(l.outputW, l.bodyH)
 	case l.single:
 		body = m.renderList(l.listW, l.bodyH)
 	default:
-		body = lipgloss.JoinHorizontal(lipgloss.Top,
-			m.renderList(l.listW, l.bodyH), m.divider(l.bodyH), m.renderOutputPane(l.outputW, l.bodyH))
+		body = lipgloss.JoinHorizontal(lipgloss.Top, m.renderList(l.listW, l.bodyH), m.divider(l.bodyH), right(l.outputW, l.bodyH))
 	}
 	return strings.Join([]string{header, body, m.footerGap(), m.renderFooter()}, "\n")
+}
+
+func (m *Model) headerContext() string {
+	if m.showingDiff() && m.diffBranch != "" {
+		return m.repoName() + " · " + m.diffBranch
+	}
+	return m.repoName()
 }
 
 // footerGap is the blank row between the panes and the footer.
@@ -115,31 +111,32 @@ func (m *Model) renderHeader(context, right string) string {
 	return fitLine(left+strings.Repeat(" ", max(0, gap))+right, m.width)
 }
 
-// statusSummary counts agents per state as symbols, e.g. "▲ 1   ● 2   ✓ 1".
-func (m *Model) statusSummary() string {
-	counts := map[agent.Status]int{}
-	for _, e := range m.entries {
-		counts[e.agent.Status()]++
-	}
-	var parts []string
-	for _, s := range []agent.Status{agent.StatusWaiting, agent.StatusRunning, agent.StatusDone, agent.StatusError} {
-		if n := counts[s]; n > 0 {
-			parts = append(parts, m.st.stateStyle(s, false).Render(fmt.Sprintf("%s %d", stateIcon(s), n)))
+// hiddenWaiting is the header's only signal: "▲ 2  w" when agents are waiting
+// somewhere you can't see (scrolled out of the list, or the list is hidden).
+// When every waiting row is on screen, its ▲ says it already.
+func (m *Model) hiddenWaiting() string {
+	n, hidden := 0, false
+	for i, e := range m.entries {
+		if e.agent.Status() == agent.StatusWaiting {
+			n++
+			if !m.rowVisible(i) {
+				hidden = true
+			}
 		}
 	}
-	return strings.Join(parts, "   ")
+	if !hidden {
+		return ""
+	}
+	return m.st.warn.Render(fmt.Sprintf("%s %d", stateIcon(agent.StatusWaiting), n)) + "  " + m.st.key(m.keys.NextWaiting.Help().Key)
 }
-
-// rowsPerPage is how many worktrees fit in h lines; each takes a line plus a spacer.
-func rowsPerPage(h int) int { return max(1, h/2) }
 
 // listTop is the screen row of the first worktree: header plus one blank row.
 const listTop = 2
 
 func (m *Model) renderList(w, h int) string {
-	perPage := rowsPerPage(h - 1)
+	perPage := max(1, h-1) // one line per worktree under the pane's blank row
 	if len(m.entries) > perPage {
-		perPage = max(1, (h-2)/2) // leave room for "↓ N more"
+		perPage = max(1, h-2) // leave room for "↓ N more"
 	}
 	m.listPerPage = perPage
 	if m.cursor < m.worktreeScroll {
@@ -153,16 +150,13 @@ func (m *Model) renderList(w, h int) string {
 	var lines []string
 	end := min(len(m.entries), m.worktreeScroll+perPage)
 	for i := m.worktreeScroll; i < end; i++ {
-		if i > m.worktreeScroll {
-			lines = append(lines, "")
-		}
 		lines = append(lines, m.worktreeRow(i, w))
 	}
 	if len(m.entries) == 0 {
 		lines = append(lines, "  "+m.st.muted.Render("No worktrees"))
 	}
 	if more := len(m.entries) - end; more > 0 {
-		lines = append(lines, "", "  "+m.st.muted.Render(fmt.Sprintf("↓ %d more", more)))
+		lines = append(lines, "  "+m.st.muted.Render(fmt.Sprintf("↓ %d more", more)))
 	}
 	return m.pane("", "", lines, w, h, 0)
 }
@@ -265,55 +259,62 @@ func (m *Model) emptyStateLines(e *entry, exit string) []string {
 
 // ── Footer ───────────────────────────────────────────────────────────────────
 
-// short returns b with a footer label; the keys stay the same.
-func short(b key.Binding, k, desc string) key.Binding {
-	return key.NewBinding(key.WithKeys(b.Keys()...), key.WithHelp(k, desc))
+// as gives b a different label for one context (⏎ is "attach" or "run").
+func as(b key.Binding, label string) key.Binding {
+	return key.NewBinding(key.WithKeys(b.Keys()...), key.WithHelp(b.Help().Key, label))
 }
 
-// footerBindings are the 2–4 keys that matter right now; `? help` always follows.
+// footerBindings are the 2–4 keys that matter right now, each with its one
+// label from the keymap; `? help` always follows.
 func (m *Model) footerBindings() []key.Binding {
 	k := m.keys
-	base := m.mode
-	if base == modePalette || base == modeThemePicker || base == modeHelp {
-		base = m.paletteFrom
-	}
-	if base == modeDiff {
-		return []key.Binding{short(k.DiffFocus, "tab", "switch"), short(k.DiffEdit, "e", "edit"), short(k.DiffClose, "esc", "back")}
+	if m.showingDiff() {
+		bs := []key.Binding{k.DiffEdit, k.DiffClose}
+		if len(m.diffFiles) > 1 {
+			bs = append([]key.Binding{k.DiffFile}, bs...)
+		}
+		if e := m.selected(); e != nil && !e.wt.IsMain && m.pendingDelete == nil {
+			bs = append(bs, k.Delete) // review leads straight to clean-up
+		}
+		return bs
 	}
 	e := m.selected()
 	if e == nil {
-		return []key.Binding{short(k.New, "n", "new")}
+		return []key.Binding{k.New}
 	}
 	if pd := m.pendingDelete; pd != nil && pd.wtPath == e.wt.Path {
-		return []key.Binding{short(k.Undo, "u", "undo delete")}
+		return []key.Binding{k.Undo}
 	}
 	var bs []key.Binding
 	switch e.agent.Status() {
 	case agent.StatusWaiting:
-		bs = append(bs, short(k.Send, "i", "reply"), short(k.Primary, "⏎", "attach"))
+		bs = append(bs, k.Send, as(k.Primary, "attach"))
 	case agent.StatusRunning:
-		bs = append(bs, short(k.Primary, "⏎", "attach"), short(k.Kill, "x", "stop"))
+		bs = append(bs, as(k.Primary, "attach"), k.Kill)
 	case agent.StatusDone, agent.StatusError:
-		bs = append(bs, short(k.Run, "r", "rerun"), short(k.Diff, "d", "diff"))
+		bs = append(bs, k.Diff, k.Run)
 	default:
-		bs = append(bs, short(k.Primary, "⏎", "run"), short(k.New, "n", "new"))
+		bs = append(bs, as(k.Primary, "run"), k.New)
 	}
 	if m.nextWaitingIndex() >= 0 && e.agent.Status() != agent.StatusWaiting {
-		bs = append(bs, short(k.NextWaiting, "w", "next ▲"))
+		bs = append(bs, k.NextWaiting)
 	}
 	if m.layout().single {
 		label := "output"
 		if m.showOutput {
 			label = "list"
 		}
-		bs = append(bs, short(k.SwitchPane, "tab", label))
+		bs = append(bs, as(k.SwitchPane, label))
 	}
 	return bs
 }
 
 func (m *Model) renderFooter() string {
+	if p := m.renderPrompt(); p != "" {
+		return p
+	}
 	right := m.footerStatus()
-	helpKey := m.st.key("?") + " " + m.st.keyDesc.Render("help")
+	helpKey := m.st.key(m.keys.Help.Help().Key) + " " + m.st.keyDesc.Render(m.keys.Help.Help().Desc)
 	room := m.width - ansi.StringWidth(right) - ansi.StringWidth(helpKey) - 6
 	left := "  " + m.shortHelp(m.footerBindings(), room)
 	if left != "  " {
@@ -327,6 +328,31 @@ func (m *Model) renderFooter() string {
 		gap = m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
 	}
 	return fitLine(left+strings.Repeat(" ", max(1, gap))+right, m.width)
+}
+
+// renderPrompt is the footer as a one-line input (new worktree, reply), so the
+// dashboard and the agent's question stay in view. "" when no prompt is open.
+func (m *Model) renderPrompt() string {
+	var label, keys string
+	switch m.mode {
+	case modeNewWorktree:
+		label = "new worktree"
+		keys = m.hints("⏎", "create", "tab", "from "+m.defaultBase(), "esc", "cancel")
+	case modeNewWorktreeBase:
+		label = m.newBranch + " from"
+		keys = m.hints("⏎", "create", "esc", "back")
+	case modeSendInput:
+		label = "reply to " + branchLabel(m.selected().wt)
+		keys = m.hints("⏎", "send", "esc", "cancel")
+	default:
+		return ""
+	}
+	head := "  " + m.st.accent.Render(label) + " " + m.st.accent.Render("›") + " "
+	// The input grows with what's typed, so the keys sit right after it.
+	room := m.width - ansi.StringWidth(head) - ansi.StringWidth(keys) - 6
+	m.input.Width = max(4, min(room, ansi.StringWidth(m.input.Value())+1))
+	line := head + m.input.View() + "   " + keys
+	return fitLine(line, m.width)
 }
 
 // shortHelp renders bindings as "key desc" pairs, in order, keeping only the
@@ -393,112 +419,46 @@ func (m *Model) footerStatus() string {
 	}
 }
 
-// ── Diff view ────────────────────────────────────────────────────────────────
+// ── Diff (in the output pane) ────────────────────────────────────────────────
 
-func (m *Model) renderDiff() string {
-	g := m.diffLayout()
-	added, removed := 0, 0
-	for _, f := range m.diffFiles {
-		added += f.Added
-		removed += f.Removed
-	}
-	summary := ""
-	if len(m.diffFiles) > 0 {
-		summary = m.st.success.Render(fmt.Sprintf("+%d", added)) + " " + m.st.errorS.Render(fmt.Sprintf("−%d", removed))
-	}
-	header := m.renderHeader(m.diffBranch, summary)
-	body := lipgloss.JoinHorizontal(lipgloss.Top,
-		m.renderDiffFileList(g.filesW, g.bodyH), m.divider(g.bodyH), m.renderDiffPatch(g.patchW, g.bodyH))
-	return strings.Join([]string{header, body, m.footerGap(), m.renderFooter()}, "\n")
-}
-
-// paneTitle marks the focused pane with ▸ and the accent; the ▸ sits in the
-// 2-cell margin so the title text lines up with the pane's content.
-func (m *Model) paneTitle(s string, focused bool) string {
-	if !focused {
-		return "  " + m.st.muted.Render(s)
-	}
-	return m.st.accent.Render("▸ ") + m.st.accent.Bold(true).Render(s)
-}
-
-func (m *Model) renderDiffFileList(w, h int) string {
-	bodyH := h - 3
-	if m.diffCursor < m.diffFileScroll {
-		m.diffFileScroll = m.diffCursor
-	}
-	if m.diffCursor >= m.diffFileScroll+bodyH {
-		m.diffFileScroll = m.diffCursor - bodyH + 1
+// renderDiffPane shows the selected worktree's diff where its output was: up
+// to three files (the selected one marked), then the patch.
+func (m *Model) renderDiffPane(w, h int) string {
+	if len(m.diffFiles) == 0 {
+		return m.pane("", "", []string{m.st.muted.Render("No changes")}, w, h, 2)
 	}
 	var lines []string
-	for i := m.diffFileScroll; i < len(m.diffFiles) && len(lines) < bodyH; i++ {
+	start := 0
+	if m.diffCursor >= maxDiffFileRows {
+		start = m.diffCursor - maxDiffFileRows + 1
+	}
+	end := min(len(m.diffFiles), start+maxDiffFileRows)
+	for i := start; i < end; i++ {
 		f := m.diffFiles[i]
-		sel := i == m.diffCursor
-		bg, fg, rail := lipgloss.NewStyle(), m.st.fg, " "
-		if sel {
-			bg, fg = m.st.selRow, m.st.selFg
-			rail = m.st.selRail.Render("▌")
-			if m.diffFocus == diffFocusPatch {
-				rail = m.st.selRow.Render(" ")
-			}
+		mark, ns := "  ", m.st.muted
+		if i == m.diffCursor {
+			mark, ns = m.st.accent.Render("▸ "), m.st.fg
 		}
-		var iconStyle lipgloss.Style
-		status := f.Status
-		if status == "?" {
-			status = "A" // untracked reads as added
+		stat := m.st.success.Render(fmt.Sprintf("+%d", f.Added))
+		if f.Removed > 0 {
+			stat += " " + m.st.errorS.Render(fmt.Sprintf("−%d", f.Removed))
 		}
-		switch status {
-		case "A":
-			iconStyle = m.st.success
-		case "D":
-			iconStyle = m.st.errorS
-		case "R":
-			iconStyle = m.st.info
-		default:
-			iconStyle = m.st.warn
-		}
-		var stat string
-		switch {
-		case f.IsBinary:
-			stat = m.onRow(m.st.muted, sel).Render("bin")
-		case f.Removed == 0:
-			stat = m.onRow(m.st.success, sel).Render(fmt.Sprintf("+%d", f.Added))
-		default:
-			stat = m.onRow(m.st.success, sel).Render(fmt.Sprintf("+%d", f.Added)) + bg.Render(" ") +
-				m.onRow(m.st.errorS, sel).Render(fmt.Sprintf("−%d", f.Removed))
+		if f.IsBinary {
+			stat = m.st.muted.Render("bin")
 		}
 		name := f.Name
 		if f.Status == "R" && f.OldName != "" {
 			name = f.OldName + " → " + f.Name
 		}
-		name = truncateMiddle(name, max(1, w-6-ansi.StringWidth(stat)-2))
-		line := rail + bg.Render(" ") + m.onRow(iconStyle, sel).Render(status) + bg.Render(" ") + fg.Render(name)
-		gap := w - ansi.StringWidth(line) - ansi.StringWidth(stat) - 2
-		line += bg.Render(strings.Repeat(" ", max(1, gap))) + stat + bg.Render("  ")
-		lines = append(lines, m.st.selLine(fitLine(line, w), sel))
+		name = truncateMiddle(name, max(8, w-12-ansi.StringWidth(stat)))
+		lines = append(lines, mark+ns.Render(name)+"  "+stat)
 	}
-	if len(m.diffFiles) == 0 {
-		lines = []string{"  " + m.st.muted.Render("No changes")}
+	if rest := len(m.diffFiles) - (end - start); rest > 0 {
+		lines = append(lines, m.st.muted.Render(fmt.Sprintf("  %d of %d files", m.diffCursor+1, len(m.diffFiles))))
 	}
-	right := ""
-	if len(m.diffFiles) > bodyH {
-		right = m.st.muted.Render(fmt.Sprintf("%d/%d", m.diffCursor+1, len(m.diffFiles)))
-	}
-	title := m.paneTitle(fmt.Sprintf("Files %d", len(m.diffFiles)), m.diffFocus == diffFocusFiles)
-	return m.pane(title, right, lines, w, h, 0)
-}
-
-func (m *Model) renderDiffPatch(w, h int) string {
-	name, right := "", ""
-	if len(m.diffFiles) > 0 && m.diffCursor < len(m.diffFiles) {
-		name = m.diffFiles[m.diffCursor].Name
-		if m.diffFileVP.TotalLineCount() > m.diffFileVP.Height {
-			right = m.st.muted.Render(fmt.Sprintf("%d%%", int(m.diffFileVP.ScrollPercent()*100)))
-		}
-	}
-	// One column of air after the divider, so ▸ never touches it.
-	title := " " + m.paneTitle(truncateMiddle(name, max(8, w-12)), m.diffFocus == diffFocusPatch)
-	lines := strings.Split(m.diffFileVP.View(), "\n")
-	return m.pane(title, right, lines, w, h, 3)
+	lines = append(lines, "")
+	lines = append(lines, strings.Split(m.diffFileVP.View(), "\n")...)
+	return m.pane("", "", lines, w, h, 2)
 }
 
 // ── Text helpers ─────────────────────────────────────────────────────────────

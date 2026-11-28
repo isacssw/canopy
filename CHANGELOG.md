@@ -6,7 +6,10 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
-- A calmer dashboard: no panel boxes, one line per worktree, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The diff view hides git's header lines.
+- A calmer dashboard: no panel boxes, compact one-line worktree rows in a stable order, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The header says `▲ 2  w` only when a waiting agent is out of view.
+- `d` shows the diff in the output pane while the worktree list stays: `j/k` moves to the next worktree's diff, `[ ]` steps through files and `D` deletes straight from review. Git's header lines are hidden.
+- `n` is a one-line prompt in the footer: type a branch, `⏎` creates it from the main branch and starts the agent (`tab` picks another base). `i` replies in the same footer prompt, so the agent's question stays in view. `D` no longer asks for confirmation; the 5-second undo is the safety net.
+- Each action has one short label shared by the footer, the palette and the `?` guide; the guide teaches only the core keys, and the rest are in the palette and `canopy --help`.
 - New look and feel: a Canopy theme (leaf-green on dark) is the default, with `canopy-light`, `catppuccin`, `tokyo-night`, `gruvbox` and `nord`. `t` previews and switches themes at runtime and saves the choice; `github-dark` and `light` still work as aliases. Canopy paints the theme's background (set `terminal_background` to keep yours). Every theme meets 4.5:1 text contrast, and `NO_COLOR` gets reverse-video selection and bold keys instead of colour.
 - Command palette: `ctrl+p` or `:` searches every action, shows its key, and says why one doesn't apply. Keys that don't apply now say why in the footer instead of doing nothing.
 - `?` is now a short guide that fits one screen: the core loop on one line, the state symbols, and every key. The first-run setup is a single screen asking which agent to run, prefilled with the first of `claude`, `codex`, `aider` or `gemini` it finds; the theme defaults and `t` changes it.

@@ -18,14 +18,13 @@ func TestSyncDiffViewportUsesPanelContentArea(t *testing.T) {
 
 	m.syncDiffViewport()
 
-	// 120 wide: the file list fits its one short name (26), a 1-column divider,
-	// then the patch pane with 3 cells of left and 1 of right padding.
-	if got, want := m.diffFileVP.Width, 120-26-1-4; got != want {
+	// The diff lives in the output pane: its width, and its height minus the
+	// one-file list and the blank row under it.
+	l := m.layout()
+	if got, want := m.diffFileVP.Width, l.outputContentW; got != want {
 		t.Fatalf("diff viewport width = %d, want %d", got, want)
 	}
-	// 30 tall: header, footer and the gap above it take 3 lines; a blank row, the
-	// pane title and the gap under it 3 more.
-	if got, want := m.diffFileVP.Height, 30-6; got != want {
+	if got, want := m.diffFileVP.Height, l.outputBodyH-2; got != want {
 		t.Fatalf("diff viewport height = %d, want %d", got, want)
 	}
 }

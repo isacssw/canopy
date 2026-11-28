@@ -91,14 +91,6 @@ func (s styles) key(k string) string {
 	return s.keyCap.Render(k)
 }
 
-// keyAs renders a key cap in a specific style (bold without colour).
-func (s styles) keyAs(k string, st lipgloss.Style) string {
-	if s.plain {
-		return "\x1b[1m" + k + "\x1b[22m"
-	}
-	return st.Bold(true).Render(k)
-}
-
 // selLine marks a selected line with reverse video under NO_COLOR, where Lip
 // Gloss emits no styling at all. SGR 7 is an attribute, not a colour, so it's
 // allowed by https://no-color.org. Colour themes use the row background instead.

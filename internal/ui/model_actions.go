@@ -20,6 +20,19 @@ func (m *Model) refreshWorktrees() tea.Cmd {
 	return m.refreshWorktreesThen("", "")
 }
 
+// refreshThenStart reloads the list, selects selPath and starts its agent.
+func (m *Model) refreshThenStart(done, selPath string) tea.Cmd {
+	refresh := m.refreshWorktreesThen(done, selPath)
+	return func() tea.Msg {
+		msg := refresh()
+		if r, ok := msg.(worktreesRefreshedMsg); ok {
+			r.start = true
+			return r
+		}
+		return msg
+	}
+}
+
 // refreshWorktreesThen reloads the list, then selects selPath (if set) and
 // shows done (if set) as a success message.
 func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
@@ -162,7 +175,7 @@ func (m *Model) openDiff(keepFile string) tea.Cmd {
 		if err != nil {
 			return errMsg{fmt.Errorf("diff: %w", err)}
 		}
-		return diffReadyMsg{result: result, branch: wt.Branch, keepFile: keepFile}
+		return diffReadyMsg{path: wt.Path, result: result, branch: wt.Branch, keepFile: keepFile}
 	})
 }
 
@@ -172,7 +185,7 @@ func (m *Model) createWorktree(branch, base string) tea.Cmd {
 	path := filepath.Join(filepath.Dir(m.cfg.RepoRoot), safe)
 	busy := m.startBusy(fmt.Sprintf("creating %s from %s", branch, base))
 	repo := m.cfg.RepoRoot
-	refresh := m.refreshWorktreesThen("created "+branch, path)
+	refresh := m.refreshThenStart("created "+branch, path)
 	return tea.Batch(busy, func() tea.Msg {
 		if err := worktree.Create(repo, path, branch, base); err != nil {
 			return errMsg{err}

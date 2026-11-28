@@ -53,13 +53,14 @@ func demoEntries() []entry {
 func TestEveryScreenFitsTheTerminalExactly(t *testing.T) {
 	sizes := [][2]int{{200, 60}, {120, 34}, {100, 30}, {80, 24}, {70, 20}, {60, 18}, {50, 14}, {44, 10}, {30, 8}}
 	setups := map[string]func(m *Model){
-		"dashboard": func(m *Model) {},
-		"guide":     func(m *Model) { m.handleKey(keyMsg("?")) },
-		"palette":   func(m *Model) { m.handleKey(keyMsg("ctrl+p")) },
-		"theme":     func(m *Model) { m.handleKey(keyMsg("t")) },
-		"new":       func(m *Model) { m.handleKey(keyMsg("n")) },
-		"reply":     func(m *Model) { m.handleKey(keyMsg("j")); m.handleKey(keyMsg("i")) },
-		"delete":    func(m *Model) { m.handleKey(keyMsg("j")); m.handleKey(keyMsg("D")) },
+		"dashboard":    func(m *Model) {},
+		"guide":        func(m *Model) { m.handleKey(keyMsg("?")) },
+		"palette":      func(m *Model) { m.handleKey(keyMsg("ctrl+p")) },
+		"theme":        func(m *Model) { m.handleKey(keyMsg("t")) },
+		"new":          func(m *Model) { m.handleKey(keyMsg("n")) },
+		"reply":        func(m *Model) { m.handleKey(keyMsg("j")); m.handleKey(keyMsg("i")) },
+		"delete":       func(m *Model) { m.handleKey(keyMsg("j")); m.handleKey(keyMsg("D")) },
+		"reply-prompt": func(m *Model) { m.handleKey(keyMsg("w")); m.handleKey(keyMsg("i")) },
 		"diff": func(m *Model) {
 			m.Update(diffReadyMsg{branch: "feat/retry-backoff", result: worktree.DiffResult{Files: []worktree.DiffFile{
 				{Name: "internal/http/client.go", Status: "M", Added: 5, Removed: 1, Patch: "@@ -1,3 +1,7 @@\n package http\n+import \"time\""},
@@ -92,8 +93,8 @@ func TestEmptyStatesTellYouWhatToDoNext(t *testing.T) {
 		want   []string
 	}{
 		{agent.StatusIdle, []string{"No agent running", "⏎ run"}},
-		{agent.StatusDone, []string{"Finished", "r rerun"}},
-		{agent.StatusError, []string{"Exited", "r rerun"}},
+		{agent.StatusDone, []string{"Finished", "r run"}},
+		{agent.StatusError, []string{"Exited", "r run"}},
 	}
 	for _, tc := range cases {
 		m := newTestModel(110, 30, entry{wt: worktree.Worktree{Path: "/tmp/feat-x", Branch: "feat/x", BaseBranch: "main"}, agent: agent.NewWithState(tc.status, "")})
@@ -255,7 +256,7 @@ func TestRestoreAfterEmptyParamIsReset(t *testing.T) {
 
 func TestListOverflowAlwaysShowsMore(t *testing.T) {
 	var es []entry
-	for i := 0; i < 20; i++ {
+	for i := 0; i < 40; i++ {
 		es = append(es, entry{wt: worktree.Worktree{Path: fmt.Sprintf("/tmp/wt-%d", i), Branch: fmt.Sprintf("feat/x-%d", i)}, agent: agent.New()})
 	}
 	for _, h := range []int{24, 25, 34, 35} {
@@ -270,14 +271,12 @@ func TestDeleteCountdownKeepsYourViewAndIgnoresStaleTicks(t *testing.T) {
 	m := newTestModel(100, 30, demoEntries()...)
 	m.handleKey(keyMsg("j"))
 	m.handleKey(keyMsg("D"))
-	m.handleKey(keyMsg("y"))
-	if f := ansi.Strip(m.renderFooter()); !strings.Contains(f, "u undo delete") || strings.Contains(f, "rerun") {
+	if f := ansi.Strip(m.renderFooter()); !strings.Contains(f, "u undo") || strings.Contains(f, "r run") {
 		t.Fatalf("while its row is being deleted the footer should only offer undo: %q", f)
 	}
 	first := m.pendingDelete.id
 	m.handleKey(keyMsg("u"))
 	m.handleKey(keyMsg("D"))
-	m.handleKey(keyMsg("y"))
 	m.Update(deleteCountdownMsg{id: first, secsLeft: 0})
 	if m.pendingDelete == nil {
 		t.Fatal("a tick from the undone delete must not run the new one")
@@ -291,7 +290,7 @@ func TestDeleteCountdownKeepsYourViewAndIgnoresStaleTicks(t *testing.T) {
 }
 
 func TestDiffPatchHasNoEllipsisColumn(t *testing.T) {
-	m := newTestModel(120, 30)
+	m := newTestModel(120, 30, entry{wt: worktree.Worktree{Path: "/tmp/x", Branch: "feat/x"}, agent: agent.New()})
 	m.Update(diffReadyMsg{branch: "feat/x", result: worktree.DiffResult{Files: []worktree.DiffFile{
 		{Name: "a.go", Status: "M", Added: 1, Patch: "@@ -1 +1 @@\n-a\n+b"},
 	}}})
@@ -303,7 +302,7 @@ func TestDiffPatchHasNoEllipsisColumn(t *testing.T) {
 }
 
 func TestThemeChangeRecoloursOpenDiff(t *testing.T) {
-	m := newTestModel(120, 30)
+	m := newTestModel(120, 30, entry{wt: worktree.Worktree{Path: "/tmp/x", Branch: "feat/x"}, agent: agent.New()})
 	m.Update(diffReadyMsg{branch: "feat/x", result: worktree.DiffResult{Files: []worktree.DiffFile{
 		{Name: "a.go", Status: "M", Added: 1, Patch: "@@ -1 +1 @@\n-a\n+b"},
 	}}})
@@ -322,8 +321,23 @@ func TestActionsOnTheDeletingRowAreBlocked(t *testing.T) {
 	m := newTestModel(100, 30, demoEntries()...)
 	m.handleKey(keyMsg("j"))
 	m.handleKey(keyMsg("D"))
-	m.handleKey(keyMsg("y"))
 	if _, cmd := m.handleKey(keyMsg("enter")); cmd == nil || m.toast.text != "deleting · u undo" {
 		t.Fatalf("enter on the row being deleted should be refused, toast = %q", m.toast.text)
+	}
+}
+
+func TestHeaderFlagsOnlyWaitingAgentsOutOfView(t *testing.T) {
+	es := demoEntries() // feat/retry-backoff (index 1) is waiting
+	m := newTestModel(100, 30, es...)
+	if h := ansi.Strip(strings.Split(m.View(), "\n")[0]); strings.Contains(h, "▲") {
+		t.Fatalf("every row is visible, the header should stay quiet: %q", h)
+	}
+	for i := 0; i < 20; i++ {
+		es = append(es, entry{wt: worktree.Worktree{Path: fmt.Sprintf("/tmp/z-%d", i), Branch: fmt.Sprintf("z/%02d", i)}, agent: agent.New()})
+	}
+	es = append(es, entry{wt: worktree.Worktree{Path: "/tmp/zz", Branch: "zz/last"}, agent: agent.NewWithState(agent.StatusWaiting, "?")})
+	m = newTestModel(100, 14, es...)
+	if h := ansi.Strip(strings.Split(m.View(), "\n")[0]); !strings.Contains(h, "▲ 2  w") {
+		t.Fatalf("a waiting agent below the fold should show in the header: %q", h)
 	}
 }

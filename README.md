@@ -108,9 +108,9 @@ The first run asks one question, which agent command to run (prefilled with the 
 `aider` or `gemini` on your PATH), then opens the dashboard. Press `?` for the
 guide, or `ctrl+p` (or `:`) for a searchable list of every command. `t` changes the theme.
 
-The core loop: `n` makes a worktree for a task → `enter` starts your agent in it → the list shows `▲ waiting`
-when it needs you (`w` jumps to the next one) → `i` replies or `a` attaches → `d` reviews the diff and `o` opens
-the worktree in your editor → `D` deletes the worktree when you're done.
+The core loop: `n` names a worktree for a task and starts your agent in it → the list shows `▲` when it needs
+you (`w` jumps to the next one) → `i` replies or `⏎` attaches → `d` shows the diff right in the output pane →
+`D` deletes the worktree when you're done.
 
 ```bash
 canopy --help      # show keybinds and usage
@@ -124,43 +124,43 @@ Config is saved to `~/.config/canopy/config.json`.
 
 ## Keybinds
 
-Every key is also in the command palette (`ctrl+p` or `:`), which says why a command doesn't apply right now.
-`canopy --help` prints the same list.
+Each action has one short label, used the same way in the footer, the command palette (`ctrl+p` or `:`) and
+the `?` guide. The guide shows only the core keys; the palette and `canopy --help` have all of them, and the
+palette says why a command doesn't apply right now.
 
 | Key | Action |
 |-----|--------|
-| `↑/k` `↓/j` | Move through worktrees |
-| `w` | Jump to the next agent that's waiting for you |
+| `k/↑` `j/↓` | Move through worktrees |
+| `w` | Next agent that's waiting for you |
 | `J/pgdn` `K/pgup` | Scroll the agent output (the footer shows `↑ 40%` while you're scrolled back) |
 | `G` | Back to the live end of the output |
 | `tab` | In a window narrower than 60 columns, switch between the list and the agent output |
-| `enter` | Attach to the agent, or run one if the worktree is idle |
+| `⏎` | Attach to the agent, or run one if the worktree is idle |
 | `r` | Run an agent (shows a picker when several are configured) |
 | `a` | Attach to the agent's tmux session |
-| `i` | Reply to a waiting agent without attaching |
+| `i` | Reply to a waiting agent: a one-line prompt in the footer, the question stays in view |
 | `x` | Stop the agent |
-| `n` | New worktree (branch, then base branch) |
-| `d` | Review the worktree's diff |
+| `n` | New worktree: type a branch, `⏎` creates it from the main branch and starts the agent (`tab` picks another base) |
+| `d` | Review the worktree's diff in the output pane |
 | `o` | Open the worktree in your editor (see [Editor integration](#editor-integration)) |
-| `D` | Delete the worktree (confirm with `y`, then 5 seconds to undo) |
+| `D` | Delete the worktree, with 5 seconds to undo |
 | `u` | Undo a pending delete (`esc` works too); other keys keep working during the countdown |
 | `R` | Refresh the worktree list |
-| `ctrl+p/:` | Command palette |
-| `t` | Change theme (live preview; `enter` saves it to the config) |
-| `?` | Guide and key reference |
+| `ctrl+p` | Command palette (`:` works too) |
+| `t` | Change theme (live preview; `⏎` saves it to the config) |
+| `?` | Guide |
 | `q` | Quit (agents keep running in tmux) |
 
-In the diff view:
+While the diff is showing (the worktree list stays; `j/k` moves to the next worktree's diff):
 
 | Key | Action |
 |-----|--------|
-| `tab` | Switch between the file list and the patch (`enter` focuses the patch) |
-| `↓/j` `↑/k` | Next/previous file, or scroll the patch |
+| `[ ]` | Previous / next file |
 | `J/K` | Scroll the patch half a page |
 | `g` `G` | Top / bottom of the patch |
 | `e` | Edit the selected file at its first change |
-| `o` | Open the worktree in your editor |
-| `esc` | Back to the agents (`q` and `d` work too) |
+| `D` | Delete the worktree (clean up straight from review) |
+| `esc` | Back to the output (`q` and `d` work too) |
 
 ### Mouse support
 
@@ -189,8 +189,8 @@ Press `a` to drop into the agent's tmux session and interact with it directly. C
 
 Each state has its own symbol as well as its colour, so it never depends on colour alone; the guide (`?`) has the
 legend. When an agent starts **waiting**, Canopy rings the terminal bell and its row
-turns `▲`; if the row is scrolled out of view the footer says so too. `w` jumps to the next waiting agent. When
-the list is longer than the window, the header counts agents per state (e.g. `▲ 2   ● 1   ✓ 3`).
+turns `▲`. If a waiting agent is out of view (a long list, or a narrow window showing the output), the header
+says `▲ 2  w`; `w` jumps to the next waiting agent. Rows keep their order, so nothing moves under the cursor.
 
 ### Idle timeout
 
@@ -274,7 +274,7 @@ marks the selection with reverse video and a `▌` rail, keys in bold, and the f
 
 ### Soft delete
 
-Pressing `D` on a worktree asks for confirmation. After pressing `y`, canopy starts a 5-second countdown shown in the footer and on the row (`deleting 4s` on the row, `u undo delete` in the footer). Press `u` or `esc` during the countdown to cancel; everything else keeps working. Quitting during the countdown asks you to press `q` again, and cancels the delete. The delete only executes when the timer reaches zero.
+Pressing `D` on a worktree starts a 5-second countdown, shown on the row (`deleting 4s`), with `u undo` in the footer. There's no confirmation step: the countdown is the safety net. Press `u` or `esc` during the countdown to cancel; everything else keeps working. Quitting during the countdown asks you to press `q` again, and cancels the delete. The delete only executes when the timer reaches zero.
 
 ## Editor Integration
 

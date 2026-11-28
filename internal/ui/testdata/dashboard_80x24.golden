@@ -1,24 +1,24 @@
   canopy  project
 
-▌ ○ main                  │  No agent running
-                          │
-  ▲ feat/retry-backoff    │
-                          │
-  ● fix/login-timeout     │
-                          │
-  ✓ feat/a-ve…e-support   │
-                          │
-  ✗ chore/deps            │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
+▌ ○ main                │  No agent running
+  ▲ feat/ret…-backoff   │
+  ● fix/login-timeout   │
+  ✓ feat/a-v…-support   │
+  ✗ chore/deps          │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
 
-  ⏎ run   n new   w next ▲   ? help
+  ⏎ run   n new   w next waiting   ? help
