@@ -10,11 +10,15 @@
 ## Table of Contents
 
 - [Why canopy?](#why-canopy)
+- [Status](#status)
 - [Demo](#demo)
 - [Requirements](#requirements)
 - [Install](#install)
+- [Updating](#updating)
+- [Uninstall](#uninstall)
 - [Usage](#usage)
 - [Keybinds](#keybinds)
+- [Supported agents](#supported-agents)
 - [How it works](#how-it-works)
 - [Config](#config)
 - [Editor Integration](#editor-integration)
@@ -28,6 +32,14 @@ Each worktree gets a dedicated **tmux session** so your agent runs in a real ter
 ## Why canopy?
 
 Managing 3–5 parallel AI agents across separate terminals is chaotic. You have no overview of what's running, you're constantly switching windows, and there's no signal for when an agent needs your input. Canopy gives you one persistent view: see every agent's state, catch anything waiting for you, and drop in when needed.
+
+## Status
+
+Canopy is pre-1.0 and maintained by one person. It runs on macOS and Linux (not Windows). Until 1.0 a minor release may change the config format; such changes are called out in the [changelog](CHANGELOG.md).
+
+**What it does:** creates and deletes git worktrees, runs your agent command in a tmux session per worktree, shows each agent's live output and state, flags agents that are waiting for you, and shows each worktree's diff.
+
+**What it doesn't do:** it doesn't talk to any AI provider, read your agent's API keys, or change how the agent works. It doesn't merge, push or open PRs for you, and quitting Canopy doesn't stop your agents.
 
 ## Demo
 
@@ -58,6 +70,32 @@ brew install isacssw/tap/canopy
 go install github.com/isacssw/canopy/cmd/canopy@latest
 ```
 
+## Updating
+
+Use the same method you installed with:
+
+```bash
+brew update && brew upgrade isacssw/tap/canopy                                     # Homebrew
+curl -fsSL https://raw.githubusercontent.com/isacssw/canopy/main/install.sh | sh  # installer: rerun it
+go install github.com/isacssw/canopy/cmd/canopy@latest                             # Go
+```
+
+`canopy --version` shows the version and commit you're running. Updating doesn't stop running agents; quit and reopen Canopy to switch to the new version, and it reconnects to them.
+
+## Uninstall
+
+```bash
+brew uninstall canopy                    # Homebrew
+rm ~/.local/bin/canopy                   # installer (or $INSTALL_DIR/canopy if you set it)
+rm "$(go env GOPATH)/bin/canopy"         # Go
+```
+
+Then, if you want everything gone:
+
+- Config: `rm -r ~/.config/canopy`
+- Agent sessions keep running after Canopy exits. List them with `tmux ls | grep '^canopy_'` and stop one with `tmux kill-session -t <name>`.
+- Worktrees Canopy created are ordinary git worktrees and are left alone. Remove them with `git worktree remove <path>` when you're done with them.
+
 ## Usage
 
 Run from anywhere inside your git repo:
@@ -71,7 +109,10 @@ First run will open a short setup wizard to configure your agent command and giv
 ```bash
 canopy --help      # show keybinds and usage
 canopy --version   # print version
+canopy status      # print worktree and agent status as JSON, then exit
 ```
+
+`canopy status` is for scripts and editor plugins (it's what [canopy.nvim](https://github.com/isacssw/canopy.nvim) reads). Run it inside a git repo; it needs tmux on your PATH but doesn't start or change anything. Each worktree has its `path`, `branch`, `is_main`, `base_branch` and an `agent` with its tmux `session`, `status` (`idle`, `running`, `waiting`, `done` or `error`) and `active`. A `summary` counts agents per status.
 
 Config is saved to `~/.config/canopy/config.json`.
 
@@ -121,6 +162,18 @@ The status bar shows a live summary of agent counts (e.g. `1 running · 2 waitin
 
 With `idle_timeout_secs` set, any agent that has produced no new output for that many seconds is automatically promoted from **running** to **waiting**. This is a useful fallback for agents that don't emit standard input-prompt patterns. Set to `0` (the default) to disable.
 
+## Supported agents
+
+Canopy runs any command that works in a terminal, so any CLI coding agent works. What differs is how Canopy knows the agent is **waiting** for you:
+
+| Agent | Waiting detection |
+|-------|-------------------|
+| [Claude Code](https://claude.ai/code) (`claude`) | Built in: Canopy recognises its prompts and confirmations. |
+| [Codex](https://github.com/openai/codex) (`codex`) | Built in: Canopy recognises its approval prompts. |
+| Anything else ([Aider](https://aider.chat), Gemini CLI, your own script…) | Canopy tries the same prompt patterns, which may or may not match. Set [`idle_timeout_secs`](#idle-timeout) so an agent that goes quiet is shown as waiting. |
+
+Canopy picks the detection from the agent's command (for example `claude --dangerously-skip-permissions` or `npx codex`). **done** and **error** work for every agent: they come from the command's exit code.
+
 ## How it works
 
 When you press `r`, canopy creates a detached tmux session named `canopy_<repo-hash>_<branch>` and launches your agent command inside it. The output panel shows a live snapshot of the tmux pane, refreshed every 500ms.
@@ -157,7 +210,7 @@ With a single agent configured, pressing `r` starts it immediately. With two or 
 | `left_panel_width` | `38` | Width of the worktree list panel in columns. Minimum `20`. Omit to use the default. |
 | `theme` | `"github-dark"` | UI colour theme. Options: `"github-dark"`, `"nord"`, `"catppuccin"`, `"light"`. Omit or leave empty for the default. |
 | `output_colors` | theme-dependent | Agent output colour handling. Options: `"preserve"` to keep raw ANSI colours from tmux, `"plain"` to strip ANSI and render output with the current theme text colour, or `"adaptive"` to remap ANSI colours into the active theme palette. Defaults to `"adaptive"` for the `light` theme and `"preserve"` otherwise. |
-| `idle_timeout_secs` | `0` | Seconds of no new agent output before status is promoted from **running** to **waiting**. `0` disables the timeout. Useful for non-Claude agents that don't emit standard input-prompt patterns. |
+| `idle_timeout_secs` | `0` | Seconds of no new agent output before status is promoted from **running** to **waiting**. `0` disables the timeout. Useful for agents other than Claude Code and Codex, whose prompts Canopy doesn't recognise. |
 | `tmux_prefix` | — | Custom prefix key for canopy's tmux sessions (e.g. `"C-Space"`, `"C-a"`). Avoids double-prefix when running inside an existing tmux. Omit to use tmux's default (`C-b`). |
 
 ### Themes

@@ -1,0 +1,55 @@
+name: PR title
+
+# The PR title becomes the squash commit on main, so it must be a Conventional Commit (CONTRIBUTING.md, Naming).
+# A `feat` or `fix` PR changes what users get, so it must also add a CHANGELOG.md line (Dependabot's deps fixes excepted).
+# It reads the PR through the API only, so a fork PR's read-only token is enough, and `edited` reruns it when only the
+# title changes.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# A quick run of title edits keeps only the last result.
+concurrency:
+  group: title-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A failed lookup stops the step (bash -e), rather than reading as a bad title.
+          pr=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json number,author,title --jq '"\(.number) \(.author.login) \(.title)"')
+          number=${pr%% *} rest=${pr#* }
+          author=${rest%% *} title=${rest#* }
+          echo "PR #$number title: $title"
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\(([^)]+)\))?!?: (.+)$'
+          if [[ ! "$title" =~ $pattern ]]; then
+            echo "::error::The title must be type(scope): subject, with type one of feat, fix, perf, refactor, docs, test, build, ci, chore, revert. Example: fix(agent): detect codex approval prompt"
+            exit 1
+          fi
+          type=${BASH_REMATCH[1]} scope=${BASH_REMATCH[3]} subject=${BASH_REMATCH[4]}
+          if [[ "$subject" =~ ^[A-Z] || "$subject" =~ \.$ || ${#subject} -gt 72 ]]; then
+            echo "::error::The subject \"$subject\" must start with a lowercase letter, not end with a period, and be at most 72 characters."
+            exit 1
+          fi
+          # Dependabot's security fixes, titled fix(deps) and fix(deps-dev), need no changelog line; anyone else's do.
+          dependabot=false
+          [[ "$author" == app/dependabot && ( "$scope" == deps || "$scope" == deps-dev ) ]] && dependabot=true
+          if [[ ( "$type" == feat || "$type" == fix ) && $dependabot == false ]]; then
+            # The files API pages through any size of PR (gh pr diff refuses large ones), and a failure stops here.
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number/files" --paginate --jq '.[].filename')
+            if ! grep -qx CHANGELOG.md <<<"$files"; then
+              echo "::error::A $type PR changes what users get: add a line under ## Unreleased in CHANGELOG.md."
+              exit 1
+            fi
+          fi
