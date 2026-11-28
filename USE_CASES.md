@@ -1,6 +1,6 @@
 # Canopy Use Cases
 
-Canopy is a multiplexer for Claude Code agents — one dashboard, many parallel worktrees. This document covers how it fits into different workflows, with a focus on developers already comfortable in the terminal.
+Canopy is a multiplexer for AI coding agents (Claude Code, Codex, Aider or any other terminal agent) — one dashboard, many parallel worktrees. This document covers how it fits into different workflows, with a focus on developers already comfortable in the terminal.
 
 ---
 
@@ -11,13 +11,13 @@ You already live in tmux. You know the value of persistent sessions and parallel
 **Without canopy** your flow might look like:
 - Open a new tmux window
 - `cd` to a worktree or create one with `git worktree add`
-- Start `claude` manually
+- Start your agent (`claude`, `codex`, …) manually
 - Switch windows to check progress
 - Repeat for each task
 
 **With canopy** that becomes:
 - `n` to create the worktree and branch
-- `r` to launch claude in it
+- `r` to launch your agent in it
 - Arrow keys to scan all agents at a glance
 - `a` to drop into any session when needed, `Ctrl+B D` to come back
 
@@ -46,7 +46,7 @@ Run canopy in a split terminal inside Neovim (`:terminal` or toggleterm). The ou
 
 ## Parallel feature development
 
-**Problem**: You have a large feature that can be broken into independent sub-tasks — API layer, UI components, tests, migrations. Doing them sequentially in one claude session is slow and creates a long, tangled conversation.
+**Problem**: You have a large feature that can be broken into independent sub-tasks — API layer, UI components, tests, migrations. Doing them sequentially in one agent session is slow and creates a long, tangled conversation.
 
 **With canopy**:
 - `feat/api-layer` → agent writing the API endpoints
@@ -71,9 +71,9 @@ Review both diffs with `d`, pick the winner, delete the other with `D`.
 
 ## Long-running tasks while you do other work
 
-Some claude tasks take time — refactoring a large module, generating boilerplate, writing documentation. With canopy you fire them off and forget them until they're done.
+Some agent tasks take time — refactoring a large module, generating boilerplate, writing documentation. With canopy you fire them off and forget them until they're done.
 
-The `✓ done` status tells you when to look. The `⚠ waiting` status tells you when the agent needs a decision. You don't need to babysit the terminal.
+The `✓ done` status tells you when to look. The `⚠ waiting` status tells you when the agent needs a decision (detected from the prompt for Claude Code and Codex; for other agents, set `idle_timeout_secs`). You don't need to babysit the terminal.
 
 ---
 
