@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image/color"
 	"strconv"
 	"strings"
@@ -277,7 +276,7 @@ func serializeParams(params ansi.Params) string {
 				out.WriteByte(';')
 			}
 		}
-		out.WriteString(fmt.Sprintf("%d", param))
+		out.WriteString(strconv.Itoa(param))
 		first = false
 		prevHasMore = hasMore
 	})
