@@ -6,6 +6,8 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
+## 0.8.0 (2026-11-28)
+
 - A calmer dashboard: no panel boxes, compact one-line worktree rows in a stable order, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The header says `▲ 1  w` only when a waiting agent is out of view.
 - `d` shows the diff in the output pane while the worktree list stays: `j/k` moves to the next worktree's diff, `[ ]` steps through files and `D` deletes straight from review. Git's header lines are hidden.
 - `n` is a one-line prompt in the footer: type a branch, `⏎` creates it from the main branch and starts the agent (`tab` picks another base). `i` replies in the same footer prompt, so the agent's question stays in view. `D` no longer asks for confirmation; the 5-second undo is the safety net.
