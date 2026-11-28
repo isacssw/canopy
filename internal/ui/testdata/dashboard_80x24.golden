@@ -1,0 +1,24 @@
+  canopy  project
+
+▌ ○ main                            │  No agent running
+  ▲ feat/retry-backoff              │
+  ● fix/login-timeout               │
+  ✓ feat/a-very-lon…rk-mode-support │
+  ✗ chore/deps                      │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+
+  n new   ⏎ run   ? help

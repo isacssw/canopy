@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -41,36 +42,7 @@ func main() {
 	}
 
 	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
-		fmt.Println("canopy - run and watch AI coding agents (Claude Code, Codex, others) across git worktrees")
-		fmt.Println()
-		fmt.Println("Usage: canopy [--version] [--help] [status]")
-		fmt.Println()
-		fmt.Println("Subcommands:")
-		fmt.Println("  status     output worktree and agent status as JSON")
-		fmt.Println()
-		fmt.Println("Keybindings:")
-		fmt.Println("  Navigation")
-		fmt.Println("    j / ↓    move down")
-		fmt.Println("    k / ↑    move up")
-		fmt.Println()
-		fmt.Println("  Worktrees")
-		fmt.Println("    n        new worktree")
-		fmt.Println("    D        delete worktree")
-		fmt.Println("    R        refresh list")
-		fmt.Println()
-		fmt.Println("  Agents")
-		fmt.Println("    r        run agent")
-		fmt.Println("    a        attach to session")
-		fmt.Println("    x        kill agent")
-		fmt.Println("    i        send input")
-		fmt.Println()
-		fmt.Println("  Diff view")
-		fmt.Println("    d        open diff view")
-		fmt.Println("    e        open file in editor (nvim/VS Code/Cursor aware)")
-		fmt.Println()
-		fmt.Println("  Other")
-		fmt.Println("    ?        toggle help")
-		fmt.Println("    q        quit")
+		fmt.Print(helpText())
 		return
 	}
 
@@ -81,7 +53,6 @@ func main() {
 	}
 
 	if cfg == nil {
-		ui.PrintWelcome()
 		cfg, err = runSetup()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "setup failed: %v\n", err)
@@ -125,6 +96,19 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func helpText() string {
+	var b strings.Builder
+	b.WriteString("canopy - run and watch AI coding agents (Claude Code, Codex, others) across git worktrees\n\n")
+	b.WriteString("Usage: canopy [--version] [--help] [status]\n\n")
+	b.WriteString("Subcommands:\n  status     output worktree and agent status as JSON\n\n")
+	b.WriteString("Keys (press ? in Canopy for the guide, ctrl+p for every command):\n")
+	b.WriteString(ui.HelpText())
+	b.WriteString("\nThemes: " + strings.Join(ui.ThemeNames(), ", ") + " (set \"theme\" in the config or press t)\n")
+	b.WriteString("Editor: \"editor\" in the config, then $VISUAL, $EDITOR, nvim, vi\n")
+	b.WriteString("Config: ~/.config/canopy/config.json\n")
+	return b.String()
 }
 
 func runStatus() {

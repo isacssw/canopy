@@ -1,9 +1,9 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/isacssw/canopy/internal/agent"
@@ -11,21 +11,11 @@ import (
 )
 
 func newPendingDeleteTestModel() *Model {
-	m := &Model{
-		entries: []entry{
-			{wt: worktree.Worktree{Path: "/tmp/wt-a", Branch: "feat/a"}, agent: agent.New()},
-			{wt: worktree.Worktree{Path: "/tmp/wt-b", Branch: "feat/b"}, agent: agent.New()},
-		},
-		cursor: 0,
-		mode:   modePendingDelete,
-		pendingDelete: &pendingDeleteState{
-			wtPath:   "/tmp/wt-a",
-			branch:   "feat/a",
-			ag:       agent.New(),
-			secsLeft: 5,
-		},
-	}
-	m.outputVP = viewport.New(80, 20)
+	m := newTestModel(100, 30,
+		entry{wt: worktree.Worktree{Path: "/tmp/wt-a", Branch: "feat/a"}, agent: agent.New()},
+		entry{wt: worktree.Worktree{Path: "/tmp/wt-b", Branch: "feat/b"}, agent: agent.New()},
+	)
+	m.pendingDelete = &pendingDeleteState{wtPath: "/tmp/wt-a", branch: "feat/a", ag: agent.New(), secsLeft: 5}
 	return m
 }
 
@@ -36,9 +26,7 @@ func TestPendingDeleteAllowsNavigation(t *testing.T) {
 	if m.cursor != 1 {
 		t.Fatalf("expected cursor to move down to 1, got %d", m.cursor)
 	}
-	if m.mode != modePendingDelete {
-		t.Fatalf("expected modePendingDelete to remain active, got %v", m.mode)
-	}
+
 	if m.pendingDelete == nil {
 		t.Fatal("expected pending delete to stay active after navigation")
 	}
@@ -60,7 +48,28 @@ func TestPendingDeleteUndoCancelsDelete(t *testing.T) {
 	if m.mode != modeNormal {
 		t.Fatalf("expected modeNormal after undo, got %v", m.mode)
 	}
-	if m.statusMsg != "delete cancelled" {
-		t.Fatalf("expected status message %q, got %q", "delete cancelled", m.statusMsg)
+	if !strings.Contains(m.renderFooter(), "delete undone") {
+		t.Fatalf("footer = %q, want it to confirm the undo", m.renderFooter())
+	}
+}
+
+func TestPendingDeleteDoesNotSwallowOtherKeys(t *testing.T) {
+	m := newPendingDeleteTestModel()
+	m.handleKey(keyMsg("n"))
+	if m.pendingDelete == nil {
+		t.Fatal("n must not undo a pending delete")
+	}
+	if m.mode != modeNewWorktree {
+		t.Fatalf("n during the countdown should open new worktree, mode = %v", m.mode)
+	}
+}
+
+func TestQuitDuringPendingDeleteAsksTwice(t *testing.T) {
+	m := newPendingDeleteTestModel()
+	if _, cmd := m.handleKey(keyMsg("q")); cmd == nil || !strings.Contains(m.renderFooter(), "q again") {
+		t.Fatalf("first q should warn instead of quitting, footer = %q", m.renderFooter())
+	}
+	if !m.quitArmed {
+		t.Fatal("first q should arm quit")
 	}
 }

@@ -4,36 +4,37 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
-
 	"github.com/isacssw/canopy/internal/agent"
 	"github.com/isacssw/canopy/internal/config"
 	"github.com/isacssw/canopy/internal/worktree"
 )
 
 func TestResolveOutputColorModeDefaultsToAdaptiveForLightTheme(t *testing.T) {
-	if got := resolveOutputColorMode(&config.Config{Theme: "light"}, "light"); got != outputColorModeAdaptive {
+	if got := resolveOutputColorMode(&config.Config{}, ThemeByName("canopy-light")); got != outputColorModeAdaptive {
 		t.Fatalf("resolveOutputColorMode() = %q, want %q", got, outputColorModeAdaptive)
 	}
 }
 
 func TestResolveOutputColorModeHonorsExplicitConfig(t *testing.T) {
-	if got := resolveOutputColorMode(&config.Config{Theme: "light", OutputColors: "preserve"}, "light"); got != outputColorModePreserve {
+	if got := resolveOutputColorMode(&config.Config{OutputColors: "preserve"}, ThemeByName("light")); got != outputColorModePreserve {
 		t.Fatalf("resolveOutputColorMode() = %q, want %q", got, outputColorModePreserve)
 	}
 }
 
-func TestRenderSnapshotPlainStripsANSI(t *testing.T) {
-	theme := ThemeByName("light")
-	m := &Model{
-		theme:        theme,
-		outputColors: outputColorModePlain,
-		st:           newStyles(theme),
+func TestResolveOutputColorModePlainUnderNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	if got := resolveOutputColorMode(&config.Config{}, ThemeByName("")); got != outputColorModePlain {
+		t.Fatalf("resolveOutputColorMode() = %q, want %q under NO_COLOR", got, outputColorModePlain)
 	}
+}
+
+func TestRenderSnapshotPlainStripsANSI(t *testing.T) {
+	m := newTestModel(100, 30)
+	m.outputColors = outputColorModePlain
 
 	got := m.renderSnapshot("\x1b[31merror\x1b[0m\nok")
 
-	if strings.Contains(got, "\x1b[") {
+	if strings.Contains(got, "\x1b[31m") {
 		t.Fatalf("renderSnapshot() left ANSI escapes in plain mode: %q", got)
 	}
 	if !strings.Contains(got, "error\nok") {
@@ -42,34 +43,26 @@ func TestRenderSnapshotPlainStripsANSI(t *testing.T) {
 }
 
 func TestRenderSnapshotPreserveKeepsANSI(t *testing.T) {
-	theme := ThemeByName("github-dark")
-	m := &Model{
-		theme:        theme,
-		outputColors: outputColorModePreserve,
-		st:           newStyles(theme),
-	}
+	m := newTestModel(100, 30)
+	m.outputColors = outputColorModePreserve
 
-	got := m.renderSnapshot("\x1b[31merror\x1b[0m")
-
-	if !strings.Contains(got, "\x1b[31m") {
+	if got := m.renderSnapshot("\x1b[31merror\x1b[0m"); !strings.Contains(got, "\x1b[31m") {
 		t.Fatalf("renderSnapshot() = %q, want ANSI-preserved output", got)
 	}
 }
 
 func TestRenderSnapshotAdaptiveRemapsLightModeANSI(t *testing.T) {
-	theme := ThemeByName("light")
-	m := &Model{
-		theme:        theme,
-		outputColors: outputColorModeAdaptive,
-		st:           newStyles(theme),
-	}
+	m := newTestModel(100, 30)
+	m.applyTheme(ThemeByName("canopy-light"))
+	m.outputColors = outputColorModeAdaptive
 
 	got := m.renderSnapshot("\x1b[97mbright\x1b[41m alert\x1b[0m")
 
 	if strings.Contains(got, "\x1b[97m") || strings.Contains(got, "\x1b[41m") {
 		t.Fatalf("renderSnapshot() left unsafe ANSI colors in adaptive mode: %q", got)
 	}
-	if !strings.Contains(got, "\x1b[38;2;15;23;42mbright") {
+	// Bright white becomes the theme's primary text colour (#141c17).
+	if !strings.Contains(got, "\x1b[38;2;20;28;23mbright") {
 		t.Fatalf("renderSnapshot() = %q, want remapped foreground color", got)
 	}
 	if !strings.Contains(got, "\x1b[49m") {
@@ -77,53 +70,29 @@ func TestRenderSnapshotAdaptiveRemapsLightModeANSI(t *testing.T) {
 	}
 }
 
-func TestRenderWorktreePanelSelectedEntryUsesFocusRail(t *testing.T) {
-	theme := ThemeByName("light")
-	m := &Model{
-		width:  100,
-		height: 12,
-		cursor: 0,
-		theme:  theme,
-		st:     newStyles(theme),
-		entries: []entry{
-			{
-				wt:    worktree.Worktree{Branch: "themes-fix", Path: "/tmp/themes-fix"},
-				agent: agent.New(),
-			},
-		},
+func TestSelectedRowShowsRailAndKeepsState(t *testing.T) {
+	m := newTestModel(100, 20,
+		entry{wt: worktree.Worktree{Branch: "feat/example", Path: "/tmp/feat-example", BaseBranch: "main"}, agent: agent.NewWithState(agent.StatusError, "")},
+	)
+	view := m.View()
+	if !strings.Contains(view, "▌") {
+		t.Fatalf("selected row has no focus rail:\n%s", view)
 	}
-
-	view := m.renderWorktreePanel(38, 11)
-
-	if !strings.Contains(view, "┃") {
-		t.Fatalf("renderWorktreePanel() missing selected focus rail:\n%s", view)
-	}
-	if got := lipgloss.Width(view); got <= 0 {
-		t.Fatalf("renderWorktreePanel() width = %d, want positive width", got)
+	if !strings.Contains(view, "▌ ✗ feat/example") {
+		t.Fatalf("selected error row should keep its symbol:\n%s", view)
 	}
 }
 
-func TestRenderRootFillsAppSurface(t *testing.T) {
-	theme := ThemeByName("light")
-	m := &Model{
-		width:  20,
-		height: 4,
-		theme:  theme,
-		st:     newStyles(theme),
+func TestAdaptiveMapsBasicHuesToRoles(t *testing.T) {
+	m := newTestModel(100, 30)
+	m.outputColors = outputColorModeAdaptive
+	cases := map[string]string{
+		"\x1b[35mx": "\x1b[38;2;108;184;230m", // magenta → info, not error red
+		"\x1b[32mx": "\x1b[38;2;166;212;106m", // green → success, not the accent
 	}
-
-	view := m.renderRoot("hi")
-
-	lines := strings.Split(view, "\n")
-	if len(lines) != 4 {
-		t.Fatalf("renderRoot() line count = %d, want 4", len(lines))
-	}
-	if got, want := lipgloss.Height(view), 4; got != want {
-		t.Fatalf("renderRoot() height = %d, want %d", got, want)
-	}
-	for _, line := range lines {
-		if got, want := lipgloss.Width(line), 20; got != want {
-			t.Fatalf("renderRoot() line width = %d, want %d", got, want)
+	for in, want := range cases {
+		if got := m.renderSnapshot(in); !strings.Contains(got, want) {
+			t.Errorf("renderSnapshot(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

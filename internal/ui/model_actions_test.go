@@ -6,18 +6,6 @@ import (
 	"testing"
 )
 
-func TestBuildNvimRemoteOpenCommand(t *testing.T) {
-	wtPath := "/tmp/my wt"
-	filePath := `/tmp/my wt/a "b".go`
-
-	got := buildNvimRemoteOpenCommand(wtPath, filePath, 42)
-	want := `<C-\><C-N>:close | execute 'cd ' . fnameescape("/tmp/my wt") | execute 'edit +42 ' . fnameescape("/tmp/my wt/a \"b\".go")<CR>`
-
-	if got != want {
-		t.Fatalf("buildNvimRemoteOpenCommand() mismatch\n got: %q\nwant: %q", got, want)
-	}
-}
-
 func TestBuildTmuxAttachCommandOutsideTmux(t *testing.T) {
 	t.Setenv("TMUX", "")
 
@@ -31,69 +19,6 @@ func TestBuildTmuxAttachCommandOutsideTmux(t *testing.T) {
 	}
 	if cmd.Env != nil {
 		t.Fatalf("buildTmuxAttachCommand() env = %v, want nil outside tmux", cmd.Env)
-	}
-}
-
-func TestBuildEditorOpenCommandVSCode(t *testing.T) {
-	wtPath := "/tmp/my wt"
-	filePath := `/tmp/my wt/a "b".go`
-
-	cmd, background, err := buildEditorOpenCommand("code --profile work", wtPath, filePath, 42)
-	if err != nil {
-		t.Fatalf("buildEditorOpenCommand() error = %v", err)
-	}
-	if !background {
-		t.Fatal("buildEditorOpenCommand() background = false, want true for VS Code")
-	}
-
-	wantArgs := []string{"code", "--profile", "work", "--reuse-window", "--goto", `/tmp/my wt/a "b".go:42:1`}
-	if !reflect.DeepEqual(cmd.Args, wantArgs) {
-		t.Fatalf("buildEditorOpenCommand() args = %v, want %v", cmd.Args, wantArgs)
-	}
-	if cmd.Dir != wtPath {
-		t.Fatalf("buildEditorOpenCommand() dir = %q, want %q", cmd.Dir, wtPath)
-	}
-}
-
-func TestBuildEditorOpenCommandCursor(t *testing.T) {
-	wtPath := "/tmp/my wt"
-	filePath := "/tmp/my wt/main.go"
-
-	cmd, background, err := buildEditorOpenCommand("cursor", wtPath, filePath, 7)
-	if err != nil {
-		t.Fatalf("buildEditorOpenCommand() error = %v", err)
-	}
-	if !background {
-		t.Fatal("buildEditorOpenCommand() background = false, want true for Cursor")
-	}
-
-	wantArgs := []string{"cursor", "--reuse-window", "--goto", "/tmp/my wt/main.go:7:1"}
-	if !reflect.DeepEqual(cmd.Args, wantArgs) {
-		t.Fatalf("buildEditorOpenCommand() args = %v, want %v", cmd.Args, wantArgs)
-	}
-	if cmd.Dir != wtPath {
-		t.Fatalf("buildEditorOpenCommand() dir = %q, want %q", cmd.Dir, wtPath)
-	}
-}
-
-func TestBuildEditorOpenCommandGeneric(t *testing.T) {
-	wtPath := "/tmp/my wt"
-	filePath := "/tmp/my wt/main.go"
-
-	cmd, background, err := buildEditorOpenCommand("vim -u NORC", wtPath, filePath, 12)
-	if err != nil {
-		t.Fatalf("buildEditorOpenCommand() error = %v", err)
-	}
-	if background {
-		t.Fatal("buildEditorOpenCommand() background = true, want false for generic editors")
-	}
-
-	wantArgs := []string{"vim", "-u", "NORC", "+12", "/tmp/my wt/main.go"}
-	if !reflect.DeepEqual(cmd.Args, wantArgs) {
-		t.Fatalf("buildEditorOpenCommand() args = %v, want %v", cmd.Args, wantArgs)
-	}
-	if cmd.Dir != wtPath {
-		t.Fatalf("buildEditorOpenCommand() dir = %q, want %q", cmd.Dir, wtPath)
 	}
 }
 

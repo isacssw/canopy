@@ -1,0 +1,30 @@
+  canopy  project
+
+▌ ○ main                            │  No agent running
+  ▲ feat/retry-backoff              │
+  ● fix/login-timeout               │
+  ✓ feat/a-very-l╭────────────────────────────────────────────────────────────────╮
+  ✗ chore/deps   │                                                                │
+                 │  › di                                                          │
+                 │                                                                │
+                 │  ▌ Diff                                                    d   │
+                 │    Editor                                                  o   │
+                 │                                                                │
+                 ╰────────────────────────────────────────────────────────────────╯
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+
+  n new   ⏎ run   ? help

@@ -21,11 +21,25 @@ type Config struct {
 	Agents          []AgentProfile `json:"agents,omitempty"` // new
 	RepoRoot        string         `json:"repo_root"`
 	LeftPanelWidth  int            `json:"left_panel_width,omitempty"`  // 0 = default 38
-	Theme           string         `json:"theme,omitempty"`             // "", "github-dark", "nord", "catppuccin", "light"
+	Theme           string         `json:"theme,omitempty"`             // see `canopy --help`; "" = canopy
 	OutputColors    string         `json:"output_colors,omitempty"`     // "", "preserve", "plain", "adaptive"
 	IdleTimeoutSecs int            `json:"idle_timeout_secs,omitempty"` // 0 = disabled
 	TmuxPrefix      string         `json:"tmux_prefix,omitempty"`       // custom prefix key for canopy tmux sessions (e.g. "C-Space")
+	Editor          string         `json:"editor,omitempty"`            // editor command; overrides $VISUAL and $EDITOR
+	EditorMode      string         `json:"editor_mode,omitempty"`       // "", "suspend", "tmux-window", "tmux-split"
+	ReduceMotion    bool           `json:"reduce_motion,omitempty"`     // no spinners or cursor blink
+	// TerminalBackground keeps the terminal's own background instead of the theme's.
+	TerminalBackground bool `json:"terminal_background,omitempty"`
 }
+
+// Editor modes. EditorModeSuspend (the default) hands the terminal to the
+// editor and restores Canopy when it exits; the tmux modes open the editor
+// next to Canopy when Canopy runs inside tmux.
+const (
+	EditorModeSuspend    = "suspend"
+	EditorModeTmuxWindow = "tmux-window"
+	EditorModeTmuxSplit  = "tmux-split"
+)
 
 // ResolvedAgents returns the list of agent profiles to use.
 // If the new Agents field is set it is returned as-is; otherwise the legacy
@@ -68,6 +82,13 @@ func (c *Config) Normalize() {
 		c.IdleTimeoutSecs = 0
 	}
 	c.TmuxPrefix = strings.TrimSpace(c.TmuxPrefix)
+	c.Editor = strings.TrimSpace(c.Editor)
+	c.EditorMode = strings.ToLower(strings.TrimSpace(c.EditorMode))
+	switch c.EditorMode {
+	case EditorModeSuspend, EditorModeTmuxWindow, EditorModeTmuxSplit:
+	default:
+		c.EditorMode = ""
+	}
 	c.Agents = normalizeAgents(c.Agents)
 }
 
@@ -137,6 +158,21 @@ func Save(cfg *Config) error {
 		return err
 	}
 	return os.WriteFile(path, data, 0644)
+}
+
+// Update loads the saved config, applies change and saves it, so a setting
+// changed from inside the TUI (such as the theme) keeps everything else in the
+// file as it was. It's an error when there is no saved config yet.
+func Update(change func(*Config)) error {
+	cfg, err := Load()
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		return fmt.Errorf("no config at %s", DefaultConfigPath())
+	}
+	change(cfg)
+	return Save(cfg)
 }
 
 func DetectRepoRoot() (string, error) {

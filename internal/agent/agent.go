@@ -138,6 +138,27 @@ func New() *Agent {
 	return &Agent{status: StatusIdle}
 }
 
+// NewWithState returns an agent that isn't backed by a tmux session, fixed at
+// status with snapshot as its output. The UI uses it for theme previews and
+// tests; it never polls.
+func NewWithState(status Status, snapshot string) *Agent {
+	return &Agent{status: status, snapshot: snapshot}
+}
+
+// RunTmux runs a tmux command against the current tmux server, for UI actions
+// on the user's own tmux (opening an editor in a new window or split).
+func RunTmux(args ...string) error {
+	out, err := tmuxCombinedOutput(args...)
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("tmux %s: %s", args[0], msg)
+	}
+	return nil
+}
+
 // SetOnChange registers a callback fired when status or snapshot changes.
 func (a *Agent) SetOnChange(cb func()) {
 	a.mu.Lock()
@@ -205,6 +226,12 @@ func (a *Agent) Reconnect(workdir, branch, repoRoot, tmuxPrefix string) bool {
 
 	if initialStatus == StatusRunning {
 		go a.pollLoop(stop)
+	} else {
+		// The agent already exited: show its last output instead of an empty pane.
+		snapOut, _ := tmuxOutput("capture-pane", "-t", name, "-p", "-e", "-S", "-200")
+		a.mu.Lock()
+		a.snapshot = trimSnapshot(string(snapOut))
+		a.mu.Unlock()
 	}
 	return true
 }
@@ -297,6 +324,17 @@ func (a *Agent) Send(text string) {
 	// -l sends literal characters, preventing tmux from interpreting key names
 	_ = tmuxRun("send-keys", "-t", name, "-l", text)
 	_ = tmuxRun("send-keys", "-t", name, "Enter")
+}
+
+// Press sends one key to the agent without Enter, e.g. a menu choice "2".
+func (a *Agent) Press(key string) {
+	a.mu.Lock()
+	name := a.sessionName
+	a.mu.Unlock()
+	if name == "" {
+		return
+	}
+	_ = tmuxRun("send-keys", "-t", name, "-l", key)
 }
 
 // Kill terminates the tmux session and stops polling.
@@ -431,12 +469,10 @@ func (a *Agent) tick() (bool, bool, Status) {
 		}
 	}
 
-	snapshot := ""
-	if !paneDead {
-		// Capture visible screen plus 200 lines of scrollback (with ANSI color codes)
-		snapOut, _ := tmuxOutput("capture-pane", "-t", name, "-p", "-e", "-S", "-200")
-		snapshot = trimSnapshot(string(snapOut))
-	}
+	// Capture visible screen plus 200 lines of scrollback (with ANSI color codes).
+	// A dead pane is captured once more so its final output stays visible.
+	snapOut, _ := tmuxOutput("capture-pane", "-t", name, "-p", "-e", "-S", "-200")
+	snapshot := trimSnapshot(string(snapOut))
 
 	a.mu.Lock()
 	if a.sessionName != name {
@@ -467,9 +503,8 @@ func (a *Agent) tick() (bool, bool, Status) {
 		&a.pendingStatus,
 		&a.pendingStatusCount,
 	)
-	changed := a.status != newStatus
-	if !paneDead {
-		changed = changed || a.snapshot != snapshot
+	changed := a.status != newStatus || a.snapshot != snapshot
+	if snapshot != "" || !paneDead {
 		a.snapshot = snapshot
 	}
 	a.status = newStatus

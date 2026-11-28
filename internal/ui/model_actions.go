@@ -12,104 +12,115 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/isacssw/canopy/internal/agent"
-	"github.com/isacssw/canopy/internal/cmdline"
 	"github.com/isacssw/canopy/internal/config"
 	"github.com/isacssw/canopy/internal/worktree"
 )
 
 func (m *Model) refreshWorktrees() tea.Cmd {
+	return m.refreshWorktreesThen("", "")
+}
+
+// refreshThenStart reloads the list, selects selPath and starts its agent.
+func (m *Model) refreshThenStart(done, selPath string) tea.Cmd {
+	refresh := m.refreshWorktreesThen(done, selPath)
 	return func() tea.Msg {
-		wts, err := worktree.List(m.cfg.RepoRoot)
+		msg := refresh()
+		if r, ok := msg.(worktreesRefreshedMsg); ok {
+			r.start = true
+			return r
+		}
+		return msg
+	}
+}
+
+// refreshWorktreesThen reloads the list, then selects selPath (if set) and
+// shows done (if set) as a success message.
+func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
+	// Snapshot state on the UI goroutine; the command runs elsewhere.
+	type entryState struct {
+		agent      *agent.Agent
+		unread     bool
+		prevStatus agent.Status
+	}
+	stateMap := map[string]entryState{}
+	for _, e := range m.entries {
+		stateMap[e.wt.Path] = entryState{e.agent, e.unread, e.prevStatus}
+	}
+	cfg := m.cfg
+	return func() tea.Msg {
+		wts, err := worktree.List(cfg.RepoRoot)
 		if err != nil {
 			return errMsg{err}
 		}
-
-		// Preserve existing agents, unread badges, and prevStatus by path.
-		type entryState struct {
-			agent      *agent.Agent
-			unread     bool
-			prevStatus agent.Status
-		}
-		stateMap := map[string]entryState{}
-		for _, e := range m.entries {
-			stateMap[e.wt.Path] = entryState{e.agent, e.unread, e.prevStatus}
-		}
-
 		entries := make([]entry, 0, len(wts))
 		for _, wt := range wts {
 			st, ok := stateMap[wt.Path]
 			if !ok {
 				a := agent.New()
-				a.Reconnect(wt.Path, wt.Branch, m.cfg.RepoRoot, m.cfg.TmuxPrefix)
-				a.SetIdleTimeout(m.cfg.IdleTimeoutSecs)
-				st = entryState{agent: a}
+				a.Reconnect(wt.Path, wt.Branch, cfg.RepoRoot, cfg.TmuxPrefix)
+				a.SetIdleTimeout(cfg.IdleTimeoutSecs)
+				st = entryState{agent: a, prevStatus: a.Status()}
 			}
 			entries = append(entries, entry{wt: wt, agent: st.agent, unread: st.unread, prevStatus: st.prevStatus})
 		}
-		return worktreesRefreshedMsg{entries: entries}
+		return worktreesRefreshedMsg{entries: entries, done: done, selPath: selPath}
 	}
 }
 
 func (m *Model) runAgentWithProfile(profile config.AgentProfile) tea.Cmd {
-	if len(m.entries) == 0 {
+	e := m.selected()
+	if e == nil {
 		return nil
 	}
-	idx := m.cursor
-	e := &m.entries[idx]
 	wtPath := e.wt.Path
-	if e.agent.Status() == agent.StatusRunning || e.agent.Status() == agent.StatusWaiting {
-		m.statusMsg = "agent already running — press x to kill"
-		return nil
+	if isActive(e.agent.Status()) {
+		return m.notify(toastInfo, "already running")
 	}
 
 	e.agent.Reset()
 	m.bindAgentOnChange(wtPath, e.agent)
 	if err := e.agent.Start(e.wt.Path, profile.Command, e.wt.Branch, m.cfg.RepoRoot, m.cfg.TmuxPrefix); err != nil {
-		m.statusMsg = "failed to start agent: " + err.Error()
-		return nil
+		return m.notify(toastError, "couldn't start "+profile.Name+": "+err.Error())
 	}
-	m.statusMsg = ""
-
-	// Immediately re-render with updated state.
-	return func() tea.Msg { return agentChangedMsg{wtPath: wtPath} }
+	e.prevStatus = agent.StatusRunning
+	return tea.Batch(
+		m.notify(toastSuccess, "started "+profile.Name),
+		func() tea.Msg { return agentChangedMsg{wtPath: wtPath} },
+	)
 }
 
 func (m *Model) killAgent() tea.Cmd {
-	if len(m.entries) == 0 {
+	e := m.selected()
+	if e == nil {
 		return nil
 	}
-	idx := m.cursor
-	e := &m.entries[idx]
-	wtPath := e.wt.Path
-	m.statusMsg = "killing…"
-	return func() tea.Msg {
-		e.agent.Kill()
-		return agentChangedMsg{wtPath: wtPath}
-	}
+	ag, wtPath := e.agent, e.wt.Path
+	return tea.Batch(m.startBusy("stopping agent"), func() tea.Msg {
+		ag.Kill()
+		return killDoneMsg{wtPath: wtPath}
+	})
 }
 
 func (m *Model) attachAgent() tea.Cmd {
-	e := m.entries[m.cursor]
+	e := m.selected()
+	if e == nil {
+		return nil
+	}
 	name := e.agent.SessionName()
 	if name == "" {
-		m.statusMsg = "no active session — press r to start"
-		return nil
+		return m.notify(toastInfo, "no agent")
 	}
 	cmd, err := buildTmuxAttachCommand(name)
 	if err != nil {
-		m.statusMsg = "failed to attach: " + err.Error()
-		return nil
+		return m.notify(toastError, "couldn't attach: "+err.Error())
 	}
 	wtPath := e.wt.Path
-	return tea.ExecProcess(
-		cmd,
-		func(err error) tea.Msg {
-			if err != nil {
-				return errMsg{err}
-			}
-			return agentChangedMsg{wtPath: wtPath}
-		},
-	)
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		if err != nil {
+			return errMsg{fmt.Errorf("attach: %w", err)}
+		}
+		return agentChangedMsg{wtPath: wtPath}
+	})
 }
 
 var currentTmuxSocketPath = func() (string, error) {
@@ -150,148 +161,164 @@ func buildTmuxAttachCommand(name string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-func (m *Model) openDiff() tea.Cmd {
-	if len(m.entries) == 0 {
+// openDiff loads the selected worktree's diff; keepFile re-selects a file when
+// reloading after the editor closes.
+func (m *Model) openDiff(keepFile string) tea.Cmd {
+	e := m.selected()
+	if e == nil {
 		return nil
 	}
-	wt := m.entries[m.cursor].wt
-	return func() tea.Msg {
+	wt := e.wt
+	busy := m.startBusy("loading diff")
+	return tea.Batch(busy, func() tea.Msg {
 		result, err := worktree.DiffParsed(wt.Path)
 		if err != nil {
-			return errMsg{err}
+			return errMsg{fmt.Errorf("diff: %w", err)}
 		}
-		return diffReadyMsg{result: result, branch: wt.Branch}
-	}
+		return diffReadyMsg{path: wt.Path, result: result, branch: wt.Branch, keepFile: keepFile}
+	})
 }
 
 func (m *Model) createWorktree(branch, base string) tea.Cmd {
 	m.mode = modeNormal
-	m.statusMsg = fmt.Sprintf("creating worktree %q from %q…", branch, base)
-	return func() tea.Msg {
-		// Use a path alongside the repo root, named after the branch.
-		safe := strings.ReplaceAll(branch, "/", "-")
-		path := filepath.Join(filepath.Dir(m.cfg.RepoRoot), safe)
-		if err := worktree.Create(m.cfg.RepoRoot, path, branch, base); err != nil {
+	safe := strings.ReplaceAll(branch, "/", "-")
+	path := filepath.Join(filepath.Dir(m.cfg.RepoRoot), safe)
+	busy := m.startBusy(fmt.Sprintf("creating %s from %s", branch, base))
+	repo := m.cfg.RepoRoot
+	refresh := m.refreshThenStart("created "+branch, path)
+	return tea.Batch(busy, func() tea.Msg {
+		if err := worktree.Create(repo, path, branch, base); err != nil {
 			return errMsg{err}
 		}
-		return m.refreshWorktrees()()
-	}
+		return refresh()
+	})
 }
 
 var hunkHeaderRe = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)`)
 
-// openInEditor opens the currently selected diff file in $EDITOR or nvim.
-// When running inside a Neovim terminal ($NVIM is set), it sends a remote
-// command to the parent nvim instance instead of launching a new process.
-func (m *Model) openInEditor() tea.Cmd {
-	if len(m.entries) == 0 || len(m.diffFiles) == 0 {
+// firstChangedLine is the new-file line of the first added or removed line
+// in patch (skipping the hunk's leading context), or 1.
+func firstChangedLine(patch string) int {
+	line := 0
+	inHunk := false
+	for _, l := range strings.Split(patch, "\n") {
+		if mm := hunkHeaderRe.FindStringSubmatch(l); len(mm) >= 2 {
+			if inHunk {
+				break
+			}
+			n, err := strconv.Atoi(mm[1])
+			if err != nil {
+				return 1
+			}
+			line, inHunk = n, true
+			continue
+		}
+		if !inHunk {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(l, "+"), strings.HasPrefix(l, "-"):
+			return max(line, 1)
+		case strings.HasPrefix(l, " "), l == "":
+			line++
+		}
+	}
+	return max(line, 1)
+}
+
+func (m *Model) openDiffFileInEditor() tea.Cmd {
+	e := m.selected()
+	if e == nil || len(m.diffFiles) == 0 {
 		return nil
 	}
-
-	wt := m.entries[m.cursor].wt
 	df := m.diffFiles[m.diffCursor]
-	filePath := filepath.Join(wt.Path, df.Name)
-
-	// Extract line number from the first hunk header in the patch.
-	line := 1
-	for _, patchLine := range strings.Split(df.Patch, "\n") {
-		if matches := hunkHeaderRe.FindStringSubmatch(patchLine); len(matches) >= 2 {
-			if n, err := strconv.Atoi(matches[1]); err == nil {
-				line = n
-			}
-			break
-		}
-	}
-
-	nvimSocket := os.Getenv("NVIM")
-	if nvimSocket != "" {
-		// Running inside nvim's terminal — leave terminal mode, then open file.
-		cmd := buildNvimRemoteOpenCommand(wt.Path, filePath, line)
-		return tea.ExecProcess(
-			exec.Command("nvim", "--server", nvimSocket, "--remote-send", cmd),
-			func(err error) tea.Msg {
-				if err != nil {
-					return errMsg{fmt.Errorf("nvim remote: %w", err)}
-				}
-				return agentChangedMsg{wtPath: wt.Path}
-			},
-		)
-	}
-
-	// Fallback: launch $EDITOR (or nvim), with editor-specific line-jump args.
-	editor := os.Getenv("EDITOR")
-	cmd, background, err := buildEditorOpenCommand(editor, wt.Path, filePath, line)
-	if err != nil {
-		return func() tea.Msg { return errMsg{err} }
-	}
-	if background {
-		return func() tea.Msg {
-			if err := cmd.Start(); err != nil {
-				return errMsg{err}
-			}
-			go func() { _ = cmd.Wait() }()
-			return agentChangedMsg{wtPath: wt.Path}
-		}
-	}
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		if err != nil {
-			return errMsg{err}
-		}
-		return agentChangedMsg{wtPath: wt.Path}
+	return m.openEditor(editorTarget{
+		Dir:  e.wt.Path,
+		File: filepath.Join(e.wt.Path, df.Name),
+		Line: firstChangedLine(df.Patch),
 	})
 }
 
-func buildNvimRemoteOpenCommand(wtPath, filePath string, line int) string {
-	// Use :execute + fnameescape() so paths with spaces/special chars are safe.
-	return fmt.Sprintf(
-		"<C-\\><C-N>:close | execute 'cd ' . fnameescape(%q) | execute 'edit +%d ' . fnameescape(%q)<CR>",
-		wtPath,
-		line,
-		filePath,
-	)
-}
-
-func buildEditorOpenCommand(editor, wtPath, filePath string, line int) (*exec.Cmd, bool, error) {
-	if strings.TrimSpace(editor) == "" {
-		editor = "nvim"
+// openEditor hands the target to the user's editor. In a Neovim terminal it
+// asks the parent Neovim to open it; GUI editors start in the background;
+// terminal editors either open in a tmux window/split (editor_mode) or take
+// over the terminal, and Canopy comes back exactly as it was when they exit.
+func (m *Model) openEditor(t editorTarget) tea.Cmd {
+	if sock := os.Getenv("NVIM"); sock != "" {
+		remote := buildNvimRemoteOpenCommand(t.Dir, t.File, t.Line)
+		return func() tea.Msg {
+			if out, err := exec.Command("nvim", "--server", sock, "--remote-send", remote).CombinedOutput(); err != nil {
+				return errMsg{fmt.Errorf("couldn't reach the parent Neovim: %s", strings.TrimSpace(string(out)+" "+err.Error()))}
+			}
+			return toastMsg{kind: toastSuccess, text: "sent to Neovim"}
+		}
 	}
 
-	fields := cmdline.Fields(editor)
-	if len(fields) == 0 {
-		return nil, false, fmt.Errorf("editor command is empty")
+	choice, err := resolveEditor(m.cfg)
+	if err != nil {
+		return m.notify(toastError, err.Error())
+	}
+	cmd, background, err := buildEditorCommand(choice, t)
+	if err != nil {
+		return m.notify(toastError, err.Error())
+	}
+	name := choice.Name()
+	what := branchLabel(m.selected().wt)
+	if t.File != "" {
+		what = filepath.Base(t.File)
 	}
 
-	exe := fields[0]
-	args := append([]string{}, fields[1:]...)
-	base := strings.ToLower(filepath.Base(exe))
-
-	switch base {
-	case "code", "code-insiders", "codium", "cursor":
-		args = append(args, "--reuse-window", "--goto", fmt.Sprintf("%s:%d:1", filePath, line))
-		cmd := exec.Command(exe, args...)
-		cmd.Dir = wtPath
-		return cmd, true, nil
-	default:
-		args = append(args, fmt.Sprintf("+%d", line), filePath)
-		cmd := exec.Command(exe, args...)
-		cmd.Dir = wtPath
-		return cmd, false, nil
+	if background {
+		return func() tea.Msg {
+			if err := cmd.Start(); err != nil {
+				return errMsg{fmt.Errorf("%s: %w", name, err)}
+			}
+			go func() { _ = cmd.Wait() }()
+			return toastMsg{kind: toastSuccess, text: "opened in " + name}
+		}
 	}
+
+	mode := ""
+	if m.cfg != nil {
+		mode = m.cfg.EditorMode
+	}
+	if mode == config.EditorModeTmuxWindow || mode == config.EditorModeTmuxSplit {
+		if os.Getenv("TMUX") != "" {
+			args := buildTmuxEditorArgs(mode, t.Dir, name+":"+what, cmd.Args)
+			where := "a tmux window"
+			if mode == config.EditorModeTmuxSplit {
+				where = "a tmux split"
+			}
+			return func() tea.Msg {
+				if err := agent.RunTmux(args...); err != nil {
+					return errMsg{err}
+				}
+				return toastMsg{kind: toastSuccess, text: "opened in " + where}
+			}
+		}
+		// Not inside tmux: fall through to suspending, which always works.
+	}
+
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return editorDoneMsg{name: name, err: err}
+	})
 }
 
 func (m *Model) executePendingDelete() tea.Cmd {
+	// Leave m.mode alone: the delete finishing must not close what you're doing.
 	pd := m.pendingDelete
 	m.pendingDelete = nil
-	m.mode = modeNormal
-	m.statusMsg = ""
 	if pd == nil {
 		return nil
 	}
-	return func() tea.Msg {
+	repo := m.cfg.RepoRoot
+	refresh := m.refreshWorktreesThen("deleted "+pd.branch, "")
+	busy := m.startBusy("deleting " + pd.branch)
+	return tea.Batch(busy, func() tea.Msg {
 		pd.ag.Kill()
-		if err := worktree.Delete(m.cfg.RepoRoot, pd.wtPath, pd.branch); err != nil {
+		if err := worktree.Delete(repo, pd.wtPath, pd.branch); err != nil {
 			return errMsg{err}
 		}
-		return m.refreshWorktrees()()
-	}
+		return refresh()
+	})
 }

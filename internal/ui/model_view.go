@@ -2,363 +2,504 @@ package ui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/isacssw/canopy/internal/agent"
 )
 
 func (m *Model) View() string {
-	if m.width == 0 {
-		return "loading…"
+	if m.width <= 0 || m.height <= 0 {
+		return ""
+	}
+	return m.paint(m.frame())
+}
+
+// paint applies the theme background unless colour is off or the user keeps
+// the terminal's own background.
+func (m *Model) paint(frame string) string {
+	if m.st.plain || (m.cfg != nil && m.cfg.TerminalBackground) {
+		return frame
+	}
+	return paintTheme(frame, m.theme)
+}
+
+func (m *Model) frame() string {
+	l := m.layout()
+	if l.tooSmall {
+		msg := m.st.fg.Render("Window too small") + "\n" +
+			m.st.muted.Render(fmt.Sprintf("%d×%d · needs %d×%d", m.width, m.height, minWidth, minHeight))
+		return fitBlock(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, msg), m.width, m.height)
 	}
 
-	if m.mode == modeHelp {
-		return m.renderRoot(m.renderHelp())
+	base := m.renderDashboard(l)
+	switch m.mode {
+	case modeThemePicker:
+		// Bottom right, where agent output is usually empty, so the live preview
+		// isn't cut mid-word; one column of air on its left.
+		card := lipgloss.NewStyle().PaddingLeft(1).Render(m.renderThemeCard())
+		top := max(1, m.height-lipgloss.Height(card)-2)
+		return overlay(base, card, max(0, m.width-lipgloss.Width(card)-1), top)
+	case modeHelp:
+		return centerOverlay(m.dim(base), m.renderGuideCard(), m.width, m.height, false)
+	case modePalette:
+		return centerOverlay(m.dim(base), m.renderPaletteCard(), m.width, m.height, true)
+	case modeAgentPicker:
+		return centerOverlay(m.dim(base), m.renderAgentPickerCard(), m.width, m.height, false)
+	}
+	return base
+}
+
+// ── Dashboard ────────────────────────────────────────────────────────────────
+
+// showingDiff reports whether the output pane shows the selected worktree's
+// diff (also under an overlay opened from it).
+func (m *Model) showingDiff() bool {
+	return m.mode == modeDiff || (m.paletteFrom == modeDiff && (m.mode == modePalette || m.mode == modeHelp || m.mode == modeThemePicker))
+}
+
+func (m *Model) renderDashboard(l layout) string {
+	// The body first: drawing the list settles its scroll, which the header's
+	// hidden-waiting signal depends on.
+	body := m.renderBody(l)
+	return strings.Join([]string{m.renderHeader(m.headerContext(), m.hiddenWaiting()), body, m.footerGap(), m.renderFooter()}, "\n")
+}
+
+func (m *Model) renderBody(l layout) string {
+	right := func(w, h int) string {
+		if m.showingDiff() {
+			return m.renderDiffPane(w, h)
+		}
+		return m.renderOutputPane(w, h)
+	}
+	var body string
+	switch {
+	case l.single && (m.showOutput || m.showingDiff()):
+		body = right(l.outputW, l.bodyH)
+	case l.single:
+		body = m.renderList(l.listW, l.bodyH)
+	default:
+		body = lipgloss.JoinHorizontal(lipgloss.Top, m.renderList(l.listW, l.bodyH), m.divider(l.bodyH), right(l.outputW, l.bodyH))
+	}
+	return body
+}
+
+func (m *Model) headerContext() string {
+	if m.showingDiff() && m.diffBranch != "" && m.layout().single {
+		return m.repoName() + " · " + m.diffBranch // the list (and its selected row) is hidden
+	}
+	return m.repoName()
+}
+
+// footerGap is the blank row between the panes and the footer.
+func (m *Model) footerGap() string { return strings.Repeat(" ", m.width) }
+
+func (m *Model) repoName() string {
+	if m.cfg != nil && m.cfg.RepoRoot != "" {
+		return baseName(m.cfg.RepoRoot)
+	}
+	return ""
+}
+
+// renderHeader draws the top line: brand and context left, right on the right.
+func (m *Model) renderHeader(context, right string) string {
+	left := "  " + m.st.brand.Render("canopy")
+	if context != "" {
+		left += "  " + m.st.muted.Render(context)
+	}
+	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
+	if gap < 2 {
+		right, gap = "", 0
+	}
+	return fitLine(left+strings.Repeat(" ", max(0, gap))+right, m.width)
+}
+
+// hiddenWaiting is the header's only signal: "▲ 2  w" when agents are waiting
+// somewhere you can't see (scrolled out of the list, or the list is hidden).
+// When every waiting row is on screen, its ▲ says it already.
+func (m *Model) hiddenWaiting() string {
+	n := 0
+	for i, e := range m.entries {
+		// The selected agent is on screen even when only its output is.
+		if e.agent.Status() == agent.StatusWaiting && !m.rowVisible(i) && i != m.cursor {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return m.st.warn.Render(fmt.Sprintf("%s %d", stateIcon(agent.StatusWaiting), n)) + "  " + m.st.key(m.keys.NextWaiting.Help().Key)
+}
+
+// listTop is the screen row of the first worktree: header plus one blank row.
+const listTop = 2
+
+func (m *Model) renderList(w, h int) string {
+	perPage := max(1, h-1) // one line per worktree under the pane's blank row
+	if len(m.entries) > perPage {
+		perPage = max(1, h-2) // leave room for "↓ N more"
+	}
+	m.listPerPage = perPage
+	if m.cursor < m.worktreeScroll {
+		m.worktreeScroll = m.cursor
+	}
+	if m.cursor >= m.worktreeScroll+perPage {
+		m.worktreeScroll = m.cursor - perPage + 1
+	}
+	m.worktreeScroll = max(0, min(m.worktreeScroll, len(m.entries)-perPage))
+
+	var lines []string
+	end := min(len(m.entries), m.worktreeScroll+perPage)
+	for i := m.worktreeScroll; i < end; i++ {
+		lines = append(lines, m.worktreeRow(i, w))
+	}
+	if len(m.entries) == 0 {
+		lines = append(lines, "  "+m.st.muted.Render("No worktrees"))
+	}
+	if more := len(m.entries) - end; more > 0 {
+		lines = append(lines, "  "+m.st.muted.Render(fmt.Sprintf("↓ %d more", more)))
+	}
+	return m.pane("", "", lines, w, h, 0)
+}
+
+// worktreeRow renders entry i as one line of exactly w cells: rail, state
+// symbol, branch, and a badge on the right.
+func (m *Model) worktreeRow(i, w int) string {
+	e := m.entries[i]
+	sel := i == m.cursor
+	status := e.agent.Status()
+
+	bg := lipgloss.NewStyle()
+	fg := m.st.fg
+	rail := " "
+	if sel {
+		bg, fg = m.st.selRow, m.st.selFg
+		rail = m.st.selRail.Render("▌")
+	}
+	state := m.st.stateStyle(status, sel)
+
+	badge := ""
+	if m.pendingDelete != nil && m.pendingDelete.wtPath == e.wt.Path {
+		// The row turns red and counts down; the footer has the undo key.
+		badge = m.onRow(m.st.errorS, sel).Render(fmt.Sprintf("%ds", m.pendingDelete.secsLeft))
+		fg = m.onRow(m.st.errorS, sel)
 	}
 
-	if m.mode == modeAgentPicker {
-		return m.renderRoot(m.renderAgentPicker())
+	room := w - 5 // rail, space, symbol, space, and one cell before the divider
+	if badge != "" {
+		room -= ansi.StringWidth(badge) + 2
 	}
-
-	if m.mode == modeDiff {
-		return m.renderRoot(m.renderDiff())
+	branch := truncateMiddle(branchLabel(e.wt), max(1, room))
+	line := rail + bg.Render(" ") + state.Render(stateIcon(status)) + bg.Render(" ") + fg.Render(branch)
+	if badge != "" {
+		gap := w - ansi.StringWidth(line) - ansi.StringWidth(badge) - 1
+		line += bg.Render(strings.Repeat(" ", max(1, gap))) + badge
 	}
+	if n := ansi.StringWidth(line); n < w {
+		line += bg.Render(strings.Repeat(" ", w-n))
+	}
+	return m.st.selLine(fitLine(line, w), sel)
+}
 
-	leftW := m.leftPanelWidth()
-	rightW := m.width - leftW - 1
-	innerH := m.height - 1 // leave room for status bar
+// onRow keeps a style readable on the selected row's background.
+func (m *Model) onRow(s lipgloss.Style, sel bool) lipgloss.Style {
+	if sel && !m.st.plain {
+		return s.Background(m.st.selRow.GetBackground())
+	}
+	return s
+}
 
-	left := m.renderWorktreePanel(leftW, innerH)
-	right := m.renderOutputPanel(rightW, innerH)
+func (m *Model) renderOutputPane(w, h int) string {
+	e := m.selected()
+	if e == nil || m.onlyMainIdle() {
+		return m.pane("", "", []string{m.st.muted.Render("No agents yet")}, w, h, 2)
+	}
+	status := e.agent.Status()
+	snap, exit := cleanSnapshot(e.agent.Snapshot())
 
-	body := lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
-	status := m.renderStatusBar()
+	var body []string
+	if snap == "" {
+		body = m.emptyStateLines(e, exit)
+	} else {
+		body = strings.Split(m.outputVP.View(), "\n")
+	}
+	// Side by side, the selected row already names the agent and its state, so
+	// the output has no title. Alone (narrow windows) it needs one.
+	if !m.layout().single {
+		return m.pane("", "", body, w, h, 2)
+	}
+	title := "  " + m.st.stateStyle(status, false).Render(stateIcon(status)) + " " + m.st.title.Render(branchLabel(e.wt))
+	if code := exitLabel(exit); snap == "" && status == agent.StatusError && code != "" {
+		title += m.st.muted.Render(" · " + code) // otherwise the output already ends with it
+	}
+	return m.pane(title, "", body, w, h, 2)
+}
 
+func (m *Model) onlyMainIdle() bool {
+	return len(m.entries) == 1 && m.entries[0].wt.IsMain && m.entries[0].agent.Status() == agent.StatusIdle &&
+		m.entries[0].agent.Snapshot() == ""
+}
+
+// exitLabel turns tmux's "status 1" / "signal 9" into "exit 1" / "signal 9".
+func exitLabel(exit string) string {
+	switch {
+	case exit == "", exit == "status 0":
+		return ""
+	case strings.HasPrefix(exit, "status "):
+		return "exit " + strings.TrimPrefix(exit, "status ")
+	}
+	return exit
+}
+
+// emptyStateLines is one quiet line where output would start; the keys for it
+// are in the footer.
+func (m *Model) emptyStateLines(e *entry, exit string) []string {
+	switch e.agent.Status() {
+	case agent.StatusRunning, agent.StatusWaiting:
+		return []string{m.st.muted.Render("Starting…")}
+	case agent.StatusDone:
+		return []string{m.st.muted.Render("Finished")}
+	case agent.StatusError:
+		if code := exitLabel(exit); code != "" {
+			return []string{m.st.errorS.Render("Exited · " + code)}
+		}
+		return []string{m.st.muted.Render("Exited")}
+	default:
+		return []string{m.st.muted.Render("No agent running")}
+	}
+}
+
+// ── Footer ───────────────────────────────────────────────────────────────────
+
+// as gives b a different label for one context (⏎ is "attach" or "run").
+func as(b key.Binding, label string) key.Binding {
+	return key.NewBinding(key.WithKeys(b.Keys()...), key.WithHelp(b.Help().Key, label))
+}
+
+// footerBindings are the 2–4 keys that matter right now, each with its one
+// label from the keymap; `? help` always follows.
+func (m *Model) footerBindings() []key.Binding {
+	k := m.keys
+	e := m.selected()
+	deleting := e != nil && m.pendingDelete != nil && m.pendingDelete.wtPath == e.wt.Path
+	if deleting {
+		return []key.Binding{k.Undo}
+	}
+	if m.showingDiff() {
+		var bs []key.Binding
+		if len(m.diffFiles) > 1 {
+			bs = append(bs, k.DiffFile)
+		}
+		if len(m.diffFiles) > 0 {
+			bs = append(bs, k.DiffEdit)
+		}
+		bs = append(bs, k.DiffClose)
+		if e != nil && !e.wt.IsMain && m.pendingDelete == nil {
+			bs = append(bs, k.Delete) // review leads straight to clean-up
+		}
+		return bs
+	}
+	if e == nil {
+		return []key.Binding{k.New}
+	}
+	var bs []key.Binding
+	narrowList := m.layout().single && !m.showOutput
+	if narrowList {
+		bs = append(bs, as(k.SwitchPane, "output")) // what the keys below act on is hidden
+	}
+	switch e.agent.Status() {
+	case agent.StatusWaiting:
+		if n := menuOptions(e.agent.Snapshot()); n > 0 && !narrowList {
+			// Show the real range of the menu ("1–3"), same label.
+			bs = append(bs, key.NewBinding(key.WithKeys(k.Answer.Keys()...), key.WithHelp(fmt.Sprintf("1–%d", n), k.Answer.Help().Desc)))
+		}
+		bs = append(bs, k.Send, as(k.Primary, "attach"))
+		// Chain to the next question, unless the header already points there.
+		if m.nextWaitingIndex() >= 0 && m.hiddenWaiting() == "" {
+			bs = append(bs, k.NextWaiting)
+		}
+	case agent.StatusRunning:
+		bs = append(bs, as(k.Primary, "attach"), k.Diff)
+	case agent.StatusDone:
+		bs = append(bs, k.Diff, as(k.Primary, "run")) // review first
+	case agent.StatusError:
+		bs = append(bs, as(k.Primary, "run"), k.Diff)
+	default:
+		if e.wt.IsMain {
+			bs = append(bs, k.New, as(k.Primary, "run"))
+		} else {
+			bs = append(bs, as(k.Primary, "run"), k.New)
+		}
+	}
+	if m.layout().single && m.showOutput {
+		bs = append(bs, as(k.SwitchPane, "list"))
+	}
+	return bs
+}
+
+func (m *Model) renderFooter() string {
+	if p := m.renderPrompt(); p != "" {
+		return p
+	}
+	right := m.footerStatus()
+	helpKey := m.st.key(m.keys.Help.Help().Key) + " " + m.st.keyDesc.Render(m.keys.Help.Help().Desc)
+	room := m.width - ansi.StringWidth(right) - ansi.StringWidth(helpKey) - 6
+	left := "  " + m.shortHelp(m.footerBindings(), room)
+	if left != "  " {
+		left += "   "
+	}
+	left += helpKey
+	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
+	if gap < 1 {
+		// Not enough room for both: the message wins; keys come back when it clears.
+		left = "  " + helpKey
+		gap = m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
+	}
+	return fitLine(left+strings.Repeat(" ", max(1, gap))+right, m.width)
+}
+
+// renderPrompt is the footer as a one-line input (new worktree, reply), so the
+// dashboard and the agent's question stay in view. "" when no prompt is open.
+func (m *Model) renderPrompt() string {
+	var label, keys string
 	switch m.mode {
 	case modeNewWorktree:
-		return m.renderRoot(m.renderInputModal("New Worktree", "Branch name"))
+		label = "new worktree from " + m.defaultBase()
+		keys = m.hints("⏎", "create", "tab", "base", "esc", "cancel")
 	case modeNewWorktreeBase:
-		return m.renderRoot(m.renderInputModal("Base Branch", "Base branch"))
+		label = m.newBranch + " from"
+		keys = m.hints("⏎", "create", "esc", "back")
 	case modeSendInput:
-		return m.renderRoot(m.renderInputModal("Send to Agent", "Message"))
+		label = "reply"
+		if e := m.selected(); e != nil {
+			label = "reply to " + truncateMiddle(branchLabel(e.wt), max(8, m.width/4))
+		}
+		keys = m.hints("⏎", "send", "esc", "cancel")
+	default:
+		return ""
 	}
-
-	return m.renderRoot(lipgloss.JoinVertical(lipgloss.Left, body, status))
+	head := "  " + m.st.accent.Render(label) + " " + m.st.accent.Render("›") + " "
+	// A steady input width, so the keys don't move while you type.
+	room := m.width - ansi.StringWidth(head) - ansi.StringWidth(keys) - 6
+	m.input.Width = max(4, min(room, 32))
+	line := head + m.input.View() + "   " + keys
+	return fitLine(line, m.width)
 }
 
-func (m *Model) renderRoot(content string) string {
-	if m.width <= 0 || m.height <= 0 {
-		return content
-	}
-	return m.st.app.Width(m.width).Height(m.height).Render(content)
-}
-
-// entryLineHeight returns the number of terminal lines an entry occupies
-// (excluding the separator line between entries).
-func (m *Model) entryLineHeight(i int) int {
-	e := m.entries[i]
-	if !e.wt.IsMain && e.wt.BaseBranch != "" {
-		return 3 // branch + base + status
-	}
-	return 2 // branch + status
-}
-
-func (m *Model) renderWorktreePanel(w, h int) string {
-	title := m.st.panelTitle.Render("  worktrees")
-	visibleH := panelBodyHeight(h)
-
-	// Clamp worktreeScroll so cursor is always visible.
-	if len(m.entries) > 0 {
-		// Scroll up if cursor is above the visible window.
-		if m.cursor < m.worktreeScroll {
-			m.worktreeScroll = m.cursor
+// shortHelp renders bindings as "key desc" pairs, in order, keeping only the
+// ones that fit in width. (Bubbles' help.ShortHelpView can overflow its width,
+// which would wrap the footer.)
+func (m *Model) shortHelp(bindings []key.Binding, width int) string {
+	var b strings.Builder
+	used := 0
+	for _, kb := range bindings {
+		item := m.st.key(kb.Help().Key) + " " + m.st.keyDesc.Render(kb.Help().Desc)
+		if used > 0 {
+			item = "   " + item
 		}
-		// Scroll down if cursor is below the visible window.
-		for m.worktreeScroll < m.cursor {
-			lines := 0
-			for i := m.worktreeScroll; i <= m.cursor; i++ {
-				lines += m.entryLineHeight(i)
-				if i > m.worktreeScroll {
-					lines++ // separator above this entry
-				}
-			}
-			if lines <= visibleH {
-				break
-			}
-			m.worktreeScroll++
-		}
-	}
-
-	var rows []string
-	usedLines := 0
-	for i, e := range m.entries {
-		if i < m.worktreeScroll {
-			continue
-		}
-
-		blockH := m.entryLineHeight(i)
-		sep := 0
-		if len(rows) > 0 {
-			sep = 1 // separator line
-		}
-		if usedLines+sep+blockH > visibleH && len(rows) > 0 {
+		w := ansi.StringWidth(item)
+		if used+w > width {
 			break
 		}
-
-		selected := i == m.cursor
-
-		textStyle := m.st.normal
-		mutedStyle := m.st.muted
-		focusStyle := m.st.selectedFocus
-		blockStyle := lipgloss.NewStyle().Width(w - 4)
-		if selected {
-			textStyle = m.st.selectedText
-			mutedStyle = m.st.selectedMuted
-			blockStyle = m.st.selectedBlock.Width(w - 4)
-		}
-
-		icon := statusIcon(e.agent.Status())
-		iconS := m.statusStyle(e.agent.Status(), selected).Render(icon)
-
-		branch := e.wt.Branch
-		if branch == "" {
-			branch = filepath.Base(e.wt.Path)
-		}
-
-		base := ""
-		if e.wt.BaseBranch != "" {
-			base = mutedStyle.Render("  " + e.wt.BaseBranch + " ← " + branch)
-		}
-
-		statusTxt := m.statusStyle(e.agent.Status(), selected).Render(e.agent.Status().String())
-
-		badge := ""
-		if e.unread {
-			badgeStyle := lipgloss.NewStyle().Foreground(m.theme.Yellow).Bold(true)
-			if selected {
-				badgeStyle = focusStyle
-			}
-			badge = badgeStyle.Render(" ●")
-		}
-		line1 := textStyle.Render(" ") + iconS + textStyle.Render(" ") + textStyle.Render(branch) + badge
-		line2 := base
-		line3 := textStyle.Render("   ") + statusTxt
-
-		if e.wt.IsMain {
-			line1 = textStyle.Render(" ") + iconS + textStyle.Render(" ") + textStyle.Render(branch) + textStyle.Render(" ") + mutedStyle.Render("(main)") + badge
-			line2 = ""
-		}
-
-		block := line1
-		if line2 != "" {
-			block += "\n" + line2
-		}
-		block += "\n" + line3
-
-		block = blockStyle.Render(block)
-
-		if sep > 0 {
-			rows = append(rows, m.st.muted.Render(strings.Repeat("─", w-4)))
-			usedLines += sep
-		}
-		rows = append(rows, block)
-		usedLines += blockH
+		b.WriteString(item)
+		used += w
 	}
-
-	if len(rows) == 0 {
-		rows = []string{m.st.muted.Render("  no worktrees found\n  press n to create one")}
-	}
-
-	content := strings.Join(rows, "\n")
-	panel := m.st.panelBorder.
-		Width(panelInnerWidth(w)).
-		Height(panelInnerHeight(h)).
-		Render(title + "\n" + content)
-
-	return panel
+	return b.String()
 }
 
-func (m *Model) renderOutputPanel(w, h int) string {
-	title := " agent output"
-	if len(m.entries) > 0 {
-		e := m.entries[m.cursor]
-		branch := e.wt.Branch
-		if branch == "" {
-			branch = filepath.Base(e.wt.Path)
+// footerStatus is a warning, the delete undo key, the busy spinner or the
+// latest message. The countdown itself is on the row being deleted.
+func (m *Model) footerStatus() string {
+	urgent := m.toast.text != "" && (m.toast.kind == toastWarn || m.toast.kind == toastError)
+	if pd := m.pendingDelete; pd != nil && !urgent {
+		rowShown := m.rowVisible(m.indexByPath(pd.wtPath))
+		var parts []string
+		if i := m.indexByPath(pd.wtPath); i >= 0 && isActive(m.entries[i].agent.Status()) {
+			parts = append(parts, m.st.warn.Render("stops its agent"))
 		}
-		title = fmt.Sprintf(" agent output  %s", m.st.muted.Render("← "+branch))
+		if !rowShown {
+			parts = append(parts, m.st.errorS.Render(fmt.Sprintf("deleting %s %ds", truncateMiddle(pd.branch, max(8, m.width/4)), pd.secsLeft)))
+		}
+		// The footer keys already say u undo when the deleting worktree is selected.
+		if sel := m.selected(); sel == nil || sel.wt.Path != pd.wtPath {
+			parts = append(parts, m.st.key("u")+" "+m.st.keyDesc.Render("undo"))
+		}
+		return strings.Join(parts, "   ")
 	}
-
-	content := m.outputVP.View()
-	panel := m.st.panelBorder.
-		Width(panelInnerWidth(w)).
-		Height(panelInnerHeight(h)).
-		Render(m.st.panelTitle.Render(title) + "\n" + content)
-
-	return panel
+	if m.busy != "" {
+		sp := "…"
+		if !m.reduceMotion {
+			sp = m.spinner.View()
+		}
+		return sp + " " + m.st.muted.Render(m.busy)
+	}
+	if m.toast.text == "" {
+		outputShown := !m.layout().single || m.showOutput
+		if m.mode == modeNormal && outputShown && m.selected() != nil && m.selected().agent.Snapshot() != "" && !m.outputVP.AtBottom() {
+			return m.st.warn.Render(fmt.Sprintf("↑ %d%%", int(m.outputVP.ScrollPercent()*100))) + "  " +
+				m.st.key("G") + " " + m.st.keyDesc.Render("live")
+		}
+		return ""
+	}
+	text := truncateMiddle(m.toast.text, max(10, m.width-20))
+	switch m.toast.kind {
+	case toastError:
+		return m.st.errorS.Render("✗ " + text)
+	case toastWarn:
+		return m.st.warn.Render("▲ " + text)
+	case toastSuccess:
+		return m.st.success.Render("✓ " + text)
+	default:
+		return m.st.muted.Render(text)
+	}
 }
 
-func (m *Model) renderDiff() string {
-	leftW := m.diffFileListWidth()
-	rightW := m.width - leftW - 1
-	innerH := m.height - 1
+// ── Diff (in the output pane) ────────────────────────────────────────────────
 
-	left := m.renderDiffFileList(leftW, innerH)
-	right := m.renderDiffPatch(rightW, innerH)
-
-	body := lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
-	return lipgloss.JoinVertical(lipgloss.Left, body, m.renderDiffStatusBar())
-}
-
-func (m *Model) renderDiffFileList(w, h int) string {
-	totalAdded := 0
-	totalRemoved := 0
-	for _, f := range m.diffFiles {
-		totalAdded += f.Added
-		totalRemoved += f.Removed
+// renderDiffPane shows the selected worktree's diff where its output was: up
+// to three files (the selected one marked), then the patch.
+func (m *Model) renderDiffPane(w, h int) string {
+	if len(m.diffFiles) == 0 {
+		return m.pane("", "", []string{m.st.muted.Render("No changes")}, w, h, 2)
 	}
-
-	headerText := fmt.Sprintf(" %d files", len(m.diffFiles))
-	stats := ""
-	if totalAdded > 0 || totalRemoved > 0 {
-		stats = fmt.Sprintf("  %s %s",
-			lipgloss.NewStyle().Foreground(m.theme.Green).Render(fmt.Sprintf("+%d", totalAdded)),
-			lipgloss.NewStyle().Foreground(m.theme.Red).Render(fmt.Sprintf("-%d", totalRemoved)),
-		)
+	var lines []string
+	start := 0
+	if m.diffCursor >= maxDiffFileRows {
+		start = m.diffCursor - maxDiffFileRows + 1
 	}
-	var rows []string
-	visibleH := panelBodyHeight(h)
-
-	scrollInfo := ""
-	if len(m.diffFiles) > visibleH {
-		scrollInfo = m.st.muted.Render(fmt.Sprintf("  [%d/%d]", m.diffCursor+1, len(m.diffFiles)))
-	}
-	title := m.st.panelTitle.Render(headerText) + stats + scrollInfo
-
-	// Ensure cursor is visible within scroll window
-	if m.diffCursor < m.diffFileScroll {
-		m.diffFileScroll = m.diffCursor
-	}
-	if m.diffCursor >= m.diffFileScroll+visibleH {
-		m.diffFileScroll = m.diffCursor - visibleH + 1
-	}
-
-	for i, f := range m.diffFiles {
-		if i < m.diffFileScroll {
-			continue
+	end := min(len(m.diffFiles), start+maxDiffFileRows)
+	for i := start; i < end; i++ {
+		f := m.diffFiles[i]
+		mark, ns := "  ", m.st.muted
+		if i == m.diffCursor {
+			mark, ns = m.st.accent.Render("▸ "), m.st.fg
 		}
-		if len(rows) >= visibleH {
-			break
+		stat := m.st.success.Render(fmt.Sprintf("+%d", f.Added))
+		if f.Removed > 0 {
+			stat += " " + m.st.errorS.Render(fmt.Sprintf("−%d", f.Removed))
 		}
-
-		icon := f.Status
-		var iconStyle lipgloss.Style
-		switch f.Status {
-		case "A":
-			iconStyle = lipgloss.NewStyle().Foreground(m.theme.Green)
-		case "D":
-			iconStyle = lipgloss.NewStyle().Foreground(m.theme.Red)
-		case "R":
-			iconStyle = lipgloss.NewStyle().Foreground(m.theme.Purple)
-		case "?":
-			iconStyle = lipgloss.NewStyle().Foreground(m.theme.Green)
-		default:
-			iconStyle = lipgloss.NewStyle().Foreground(m.theme.Yellow)
+		if f.IsBinary {
+			stat = m.st.muted.Render("bin")
 		}
-
 		name := f.Name
 		if f.Status == "R" && f.OldName != "" {
-			name = f.OldName + " -> " + f.Name
+			name = f.OldName + " → " + f.Name
 		}
-
-		statStr := ""
-		if f.IsBinary {
-			statStr = m.st.muted.Render(" bin")
-		} else if f.Added > 0 || f.Removed > 0 {
-			statStr = " " +
-				lipgloss.NewStyle().Foreground(m.theme.Green).Render(fmt.Sprintf("+%d", f.Added)) + " " +
-				lipgloss.NewStyle().Foreground(m.theme.Red).Render(fmt.Sprintf("-%d", f.Removed))
-		}
-
-		lineW := w - 4
-		if lineW < 1 {
-			lineW = 1
-		}
-		nameW := lineW - lipgloss.Width(" "+icon+" ") - lipgloss.Width(stripANSI(statStr))
-		if nameW < 1 {
-			nameW = 1
-		}
-		name = truncateMiddle(name, nameW)
-
-		if i == m.diffCursor {
-			iconStyle = m.st.selectedFocus
-			nameStyle := m.st.selectedText
-			if f.IsBinary {
-				statStr = m.st.selectedMuted.Render(" bin")
-			} else if f.Added > 0 || f.Removed > 0 {
-				statStr = m.st.selectedText.Render(" ") + m.st.selectedFocus.Render(fmt.Sprintf("+%d", f.Added))
-				if f.Removed > 0 {
-					statStr += m.st.selectedText.Render(" ") + m.st.selectedFocus.Render(fmt.Sprintf("-%d", f.Removed))
-				}
-			}
-			line := nameStyle.Render(" ") + iconStyle.Render(icon) + nameStyle.Render(" ") + nameStyle.Render(name) + statStr
-			line = m.st.selectedBlock.Inline(true).Width(lineW).MaxWidth(lineW).Render(line)
-			rows = append(rows, line)
-		} else {
-			line := m.st.normal.Render(" ") + iconStyle.Render(icon) + m.st.normal.Render(" ") + m.st.normal.Render(name) + statStr
-			line = lipgloss.NewStyle().Inline(true).Width(lineW).MaxWidth(lineW).Render(line)
-			rows = append(rows, line)
-		}
+		name = truncateMiddle(name, max(8, w-12-ansi.StringWidth(stat)))
+		lines = append(lines, mark+ns.Render(name)+"  "+stat)
 	}
-
-	if len(rows) == 0 {
-		rows = []string{m.st.muted.Render("  (no changes)")}
+	if rest := len(m.diffFiles) - (end - start); rest > 0 {
+		lines = append(lines, m.st.muted.Render(fmt.Sprintf("  %d of %d files", m.diffCursor+1, len(m.diffFiles))))
 	}
-
-	content := strings.Join(rows, "\n")
-
-	borderStyle := m.st.panelBorder
-	if m.diffFocus == diffFocusFiles {
-		borderStyle = borderStyle.BorderForeground(m.theme.Accent)
-	}
-
-	return borderStyle.
-		Width(panelInnerWidth(w)).
-		Height(panelInnerHeight(h)).
-		Render(title + "\n" + content)
+	lines = append(lines, "")
+	lines = append(lines, strings.Split(m.diffFileVP.View(), "\n")...)
+	return m.pane("", "", lines, w, h, 2)
 }
 
-func (m *Model) renderDiffPatch(w, h int) string {
-	fileName := "(no file selected)"
-	scrollPct := ""
-	if len(m.diffFiles) > 0 && m.diffCursor < len(m.diffFiles) {
-		fileName = m.diffFiles[m.diffCursor].Name
-		// Show scroll percentage in the title because the patch pane can become
-		// much taller than the viewport during crowded diff investigations.
-		pct := m.diffFileVP.ScrollPercent()
-		scrollPct = m.st.muted.Render(fmt.Sprintf(" %d%%", int(pct*100)))
-	}
-	titleW := panelInnerWidth(w)
-	if titleW < 1 {
-		titleW = 1
-	}
-	fileName = truncateMiddle(fileName, titleW-lipgloss.Width(stripANSI(scrollPct))-1)
-	title := m.st.panelTitle.Inline(true).MaxWidth(titleW).Render(" "+fileName) + scrollPct
-
-	content := m.diffFileVP.View()
-
-	borderStyle := m.st.panelBorder
-	if m.diffFocus == diffFocusPatch {
-		borderStyle = borderStyle.BorderForeground(m.theme.Accent)
-	}
-
-	return borderStyle.
-		Width(panelInnerWidth(w)).
-		Height(panelInnerHeight(h)).
-		Render(title + "\n" + content)
-}
+// ── Text helpers ─────────────────────────────────────────────────────────────
 
 func truncateMiddle(s string, maxWidth int) string {
 	if maxWidth <= 0 {
@@ -367,26 +508,20 @@ func truncateMiddle(s string, maxWidth int) string {
 	if lipgloss.Width(s) <= maxWidth {
 		return s
 	}
-
-	const ellipsis = "..."
-	if maxWidth <= len(ellipsis) {
-		return ellipsis[:maxWidth]
+	const ellipsis = "…"
+	if maxWidth == 1 {
+		return ellipsis
 	}
-
-	remaining := maxWidth - len(ellipsis)
+	remaining := maxWidth - 1
 	leftW := remaining / 2
 	rightW := remaining - leftW
-
-	left := takePrefixWidth(s, leftW)
-	right := takeSuffixWidth(s, rightW)
-	return left + ellipsis + right
+	return takePrefixWidth(s, leftW) + ellipsis + takeSuffixWidth(s, rightW)
 }
 
 func takePrefixWidth(s string, maxWidth int) string {
 	if maxWidth <= 0 || s == "" {
 		return ""
 	}
-
 	var b strings.Builder
 	width := 0
 	for _, r := range s {
@@ -404,13 +539,11 @@ func takeSuffixWidth(s string, maxWidth int) string {
 	if maxWidth <= 0 || s == "" {
 		return ""
 	}
-
 	runes := []rune(s)
 	width := 0
 	start := len(runes)
 	for start > 0 {
-		r := runes[start-1]
-		rw := lipgloss.Width(string(r))
+		rw := lipgloss.Width(string(runes[start-1]))
 		if width+rw > maxWidth {
 			break
 		}
@@ -418,248 +551,4 @@ func takeSuffixWidth(s string, maxWidth int) string {
 		width += rw
 	}
 	return string(runes[start:])
-}
-
-func stripANSI(s string) string {
-	var b strings.Builder
-	for len(s) > 0 {
-		if s[0] == '\x1b' {
-			end := 1
-			for end < len(s) && s[end] != 'm' {
-				end++
-			}
-			if end < len(s) {
-				s = s[end+1:]
-				continue
-			}
-			break
-		}
-		r, size := utf8.DecodeRuneInString(s)
-		if r == utf8.RuneError && size == 1 {
-			break
-		}
-		b.WriteRune(r)
-		s = s[size:]
-	}
-	return b.String()
-}
-
-func (m *Model) renderDiffStatusBar() string {
-	keys := []string{
-		m.key("tab", "switch panel"),
-		m.key("j/k", "navigate"),
-		m.key("J/K", "fast scroll"),
-		m.key("g/G", "top/bottom"),
-		m.key("e", "open file"),
-		m.key("esc", "close"),
-	}
-	left := strings.Join(keys, "  ")
-
-	branch := ""
-	if m.diffBranch != "" {
-		branch = m.st.muted.Render(m.diffBranch)
-	}
-
-	contentWidth := m.width - 2
-	gap := contentWidth - lipgloss.Width(left) - lipgloss.Width(branch)
-	if gap < 2 {
-		gap = 2
-	}
-	bar := left + strings.Repeat(" ", gap) + branch
-	return m.st.statusBar.Width(m.width).Render(bar)
-}
-
-func (m *Model) renderStatusBar() string {
-	if m.mode == modePendingDelete && m.pendingDelete != nil {
-		pd := m.pendingDelete
-		deleteMsg := lipgloss.NewStyle().Foreground(m.theme.Red).Render(
-			fmt.Sprintf("Deleting %q in %ds…  [u]ndo", pd.branch, pd.secsLeft),
-		)
-		return m.st.statusBar.Width(m.width).Render(" " + deleteMsg)
-	}
-
-	keys := []string{
-		m.key("?", "help"),
-		m.key("n", "new"),
-		m.key("r", "run"),
-		m.key("a", "attach"),
-		m.key("x", "kill"),
-		m.key("d", "diff"),
-		m.key("D", "delete"),
-		m.key("i", "send input"),
-		m.key("R", "refresh"),
-		m.key("q", "quit"),
-	}
-	left := strings.Join(keys, "  ")
-
-	var rightParts []string
-	if counts := m.statusCounts(); counts != "" {
-		rightParts = append(rightParts, counts)
-	}
-	if m.statusMsg != "" {
-		rightParts = append(rightParts, lipgloss.NewStyle().Foreground(m.theme.Yellow).Render(m.statusMsg))
-	}
-	right := strings.Join(rightParts, "   ")
-
-	contentWidth := m.width - 2 // PaddingLeft(1) + PaddingRight(1)
-	gap := contentWidth - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 2 {
-		gap = 2
-	}
-	bar := left + strings.Repeat(" ", gap) + right
-	return m.st.statusBar.Width(m.width).Render(bar)
-}
-
-func (m *Model) renderInputModal(title, hint string) string {
-	w := m.width - 8
-	if w > 56 {
-		w = 56
-	}
-
-	titleLine := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true).Render(title)
-	hintLine := m.st.muted.Render(hint)
-	inputLine := "> " + m.input.View()
-	keysLine := m.st.muted.Render("enter ↵ confirm   esc quit")
-
-	inner := lipgloss.NewStyle().Width(w - 4).Render(
-		lipgloss.JoinVertical(lipgloss.Left,
-			titleLine,
-			"",
-			hintLine,
-			inputLine,
-			"",
-			keysLine,
-		),
-	)
-
-	card := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(m.theme.Border).
-		Padding(1, 2).
-		Render(inner)
-
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, card)
-}
-
-func (m *Model) key(k, label string) string {
-	return m.st.key.Render(k) + " " + m.st.muted.Render(label)
-}
-
-func (m *Model) renderAgentPicker() string {
-	w := 52
-	if m.width-8 < w {
-		w = m.width - 8
-	}
-
-	titleLine := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true).Render("Choose Agent")
-
-	var rows []string
-	for i, p := range m.pickerAgents {
-		selected := i == m.pickerCursor
-		textStyle := m.st.normal
-		mutedStyle := m.st.muted
-		blockStyle := lipgloss.NewStyle()
-		if selected {
-			textStyle = m.st.selectedText
-			mutedStyle = m.st.selectedMuted
-			blockStyle = m.st.selectedBlock.Width(w - 8)
-		}
-
-		block := textStyle.Render(p.Name)
-		if p.Command != p.Name {
-			block += "\n" + mutedStyle.Render(p.Command)
-		}
-		if selected {
-			block = blockStyle.Render(block)
-		}
-		rows = append(rows, block)
-	}
-
-	list := strings.Join(rows, "\n")
-	footer := m.st.muted.Render("j/k navigate   enter select   esc cancel")
-
-	inner := lipgloss.NewStyle().Width(w - 4).Render(
-		lipgloss.JoinVertical(lipgloss.Left,
-			titleLine,
-			"",
-			list,
-			"",
-			footer,
-		),
-	)
-
-	card := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(m.theme.Border).
-		Padding(1, 2).
-		Render(inner)
-
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, card)
-}
-
-func (m *Model) renderHelp() string {
-	w := 48
-	if m.width-8 < w {
-		w = m.width - 8
-	}
-
-	type binding struct{ key, desc string }
-	sections := []struct {
-		title    string
-		bindings []binding
-	}{
-		{"Navigation", []binding{
-			{"↑ / k", "move up"},
-			{"↓ / j", "move down"},
-		}},
-		{"Worktrees", []binding{
-			{"n", "new worktree"},
-			{"D", "delete worktree"},
-			{"R", "refresh list"},
-		}},
-		{"Agents", []binding{
-			{"r", "run agent"},
-			{"x", "kill agent"},
-			{"a", "attach to session"},
-			{"i", "send input"},
-		}},
-		{"View", []binding{
-			{"d", "view diff"},
-			{"?", "toggle help"},
-			{"q", "quit"},
-		}},
-		{"Diff View", []binding{
-			{"tab", "switch panel"},
-			{"j / k", "navigate files / scroll"},
-			{"J / K", "fast scroll patch"},
-			{"g / G", "top / bottom of patch"},
-			{"e", "open selected file"},
-			{"enter", "focus patch"},
-			{"esc", "close diff"},
-		}},
-	}
-
-	var lines []string
-	lines = append(lines, lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true).Render("Keybindings"), "")
-	for _, section := range sections {
-		lines = append(lines, lipgloss.NewStyle().Foreground(m.theme.Muted).Bold(true).Render(section.title))
-		for _, b := range section.bindings {
-			lines = append(lines, fmt.Sprintf("  %s  %s", m.st.key.Render(b.key), m.st.muted.Render(b.desc)))
-		}
-		lines = append(lines, "")
-	}
-	if m.cfg.TmuxPrefix != "" {
-		lines = append(lines, lipgloss.NewStyle().Foreground(m.theme.Muted).Bold(true).Render("Tmux"))
-		lines = append(lines, fmt.Sprintf("  %s  %s", m.st.key.Render(m.cfg.TmuxPrefix), m.st.muted.Render("session prefix")))
-		lines = append(lines, "")
-	}
-	lines = append(lines, m.st.muted.Render("esc / q / ?  close"))
-
-	inner := lipgloss.NewStyle().Width(w - 4).Render(strings.Join(lines, "\n"))
-	card := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(m.theme.Border).
-		Padding(1, 2).
-		Render(inner)
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, card)
 }

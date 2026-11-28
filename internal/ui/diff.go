@@ -10,11 +10,11 @@ func colorDiff(content string, t Theme) string {
 	if content == "" {
 		return content
 	}
-	addedStyle := lipgloss.NewStyle().Foreground(t.Green)
-	removedStyle := lipgloss.NewStyle().Foreground(t.Red)
-	hunkStyle := lipgloss.NewStyle().Foreground(t.Accent)
+	addedStyle := lipgloss.NewStyle().Foreground(t.Success)
+	removedStyle := lipgloss.NewStyle().Foreground(t.Error)
+	hunkStyle := lipgloss.NewStyle().Foreground(t.Muted)
 	headerStyle := lipgloss.NewStyle().Foreground(t.Muted).Bold(true)
-	normalStyle := lipgloss.NewStyle().Foreground(t.Text)
+	normalStyle := lipgloss.NewStyle().Foreground(t.Fg)
 
 	lines := strings.Split(content, "\n")
 	out := make([]string, 0, len(lines))
@@ -41,4 +41,13 @@ func colorDiff(content string, t Theme) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// stripDiffHeader drops git's plumbing lines (diff --git, index, ---/+++)
+// before the first hunk; the pane title already names the file.
+func stripDiffHeader(patch string) string {
+	if i := strings.Index(patch, "\n@@"); i >= 0 && !strings.HasPrefix(patch, "@@") {
+		return patch[i+1:]
+	}
+	return patch
 }

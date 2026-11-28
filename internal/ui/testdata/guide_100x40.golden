@@ -1,0 +1,40 @@
+  canopy  project
+
+▌ ○ main                            │  No agent running
+  ▲ feat/retry-backoff              │
+  ● fix/login-timeout               │
+  ✓ feat/a-very-lon…rk-mode-support │
+  ✗ chore/deps                      │
+                                    │
+                                    │
+                                    │
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
+       │                                                                                    │
+       │  ○ idle   ● running   ▲ waiting   ✓ done   ✗ error                                 │
+       │                                                                                    │
+       │  Move                                     Worktrees                                │
+       │  j/k       move                           n         new                            │
+       │  J/K       scroll                         d         diff                           │
+       │  w         next waiting                   o         editor                         │
+       │                                           D         delete                         │
+       │  Agents                                                                            │
+       │  ⏎         attach / run                   Canopy                                   │
+       │  1–9       answer                         ctrl+p    commands                       │
+       │  i         reply                          t         theme                          │
+       │  x         stop                           q         quit                           │
+       │                                                                                    │
+       │  In a diff   j/k worktree   [ ] file   e edit   D delete   esc back                │
+       │                                                                                    │
+       │  Every key: canopy --help                                                          │
+       │                                                                                    │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+
+  n new   ⏎ run   ? help
