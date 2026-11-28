@@ -1,40 +1,40 @@
   canopy  project
 
-▌ ○ main                 │  No agent running
-  ▲ feat/retry-backoff   │
-  ● fix/login-timeout    │
-  ✓ feat/a-v…e-support   │
-  ✗ chore/deps           │
-                         │
-                         │
+▌ ○ main                            │  No agent running
+  ▲ feat/retry-backoff              │
+  ● fix/login-timeout               │
+  ✓ feat/a-very-lon…rk-mode-support │
+  ✗ chore/deps                      │
+                                    │
+                                    │
+                                    │
        ╭────────────────────────────────────────────────────────────────────────────────────╮
-       │                                                                                    │
-       │  n new → ▲ needs you → i reply · ⏎ attach → d diff → D delete                      │
        │                                                                                    │
        │  ○ idle   ● running   ▲ waiting   ✓ done   ✗ error                                 │
        │                                                                                    │
        │  Move                                     Worktrees                                │
        │  j/k       move                           n         new                            │
-       │  w         next waiting                   d         diff                           │
-       │                                           o         editor                         │
-       │  Agents                                   D         delete                         │
-       │  ⏎         attach / run                                                            │
-       │  i         reply                          Canopy                                   │
-       │  x         stop                           ctrl+p    commands                       │
-       │                                           t         theme                          │
-       │                                           q         quit                           │
+       │  J/K       scroll                         d         diff                           │
+       │  w         next waiting                   o         editor                         │
+       │                                           D         delete                         │
+       │  Agents                                                                            │
+       │  ⏎         attach / run                   Canopy                                   │
+       │  1–9       answer                         ctrl+p    commands                       │
+       │  i         reply                          t         theme                          │
+       │  x         stop                           q         quit                           │
        │                                                                                    │
-       │  In a diff   [ ] file   e edit   esc back                                          │
-       │  Everything else is in ctrl+p and canopy --help.                                   │
+       │  In a diff   j/k worktree   [ ] file   e edit   D delete   esc back                │
+       │                                                                                    │
+       │  Every key: canopy --help                                                          │
        │                                                                                    │
        ╰────────────────────────────────────────────────────────────────────────────────────╯
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
 
-  ⏎ run   n new   w next waiting   ? help
+  ⏎ run   n new   ? help

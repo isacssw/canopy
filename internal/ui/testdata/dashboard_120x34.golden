@@ -1,34 +1,34 @@
   canopy  project
 
-  ○ main                      │  ● Update(internal/http/client.go)
-▌ ▲ feat/retry-backoff        │    ⎿  Updated with 18 additions and 3 removals
-  ● fix/login-timeout         │
-  ✓ feat/a-very…ode-support   │  Edit file internal/http/retry.go?
-  ✗ chore/deps                │  ❯ 1. Yes
-                              │    2. No, tell the agent what to do
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
+  ○ main                            │  ● Update(internal/http/client.go)
+▌ ▲ feat/retry-backoff              │    ⎿  Updated with 18 additions and 3 removals
+  ● fix/login-timeout               │
+  ✓ feat/a-very-lon…rk-mode-support │  Edit file internal/http/retry.go?
+  ✗ chore/deps                      │  ❯ 1. Yes
+                                    │    2. No, tell the agent what to do
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
 
-  i reply   ⏎ attach   ? help
+  1–2 answer   i reply   ⏎ attach   ? help

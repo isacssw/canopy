@@ -48,7 +48,13 @@ func (m *Model) layout() layout {
 		l.outputContentW = m.width - 4 // 2 cells each side, like the header
 		return l
 	}
-	w := min(max(m.width*25/100, 24), 36)
+	// Wide enough for the longest branch name (so nothing that fits gets cut),
+	// between 24 and 36 cells.
+	longest := 0
+	for _, e := range m.entries {
+		longest = max(longest, ansi.StringWidth(branchLabel(e.wt)))
+	}
+	w := min(max(longest+5, 24), 36)
 	if m.cfg != nil && m.cfg.LeftPanelWidth >= 20 {
 		w = m.cfg.LeftPanelWidth
 	}

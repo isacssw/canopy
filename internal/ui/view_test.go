@@ -93,8 +93,8 @@ func TestEmptyStatesTellYouWhatToDoNext(t *testing.T) {
 		want   []string
 	}{
 		{agent.StatusIdle, []string{"No agent running", "⏎ run"}},
-		{agent.StatusDone, []string{"Finished", "r run"}},
-		{agent.StatusError, []string{"Exited", "r run"}},
+		{agent.StatusDone, []string{"Finished", "⏎ run"}},
+		{agent.StatusError, []string{"Exited", "⏎ run"}},
 	}
 	for _, tc := range cases {
 		m := newTestModel(110, 30, entry{wt: worktree.Worktree{Path: "/tmp/feat-x", Branch: "feat/x", BaseBranch: "main"}, agent: agent.NewWithState(tc.status, "")})
@@ -241,10 +241,51 @@ func TestNarrowOutputShowsStateAndExitCode(t *testing.T) {
 	}
 }
 
-func TestReplyCardShowsOnlyTheQuestionBlock(t *testing.T) {
-	got := lastLines("● Bash(go test)\n  ⎿ ok\n\nEdit file retry.go?\n❯ 1. Yes\n  2. No", 5)
-	if len(got) != 3 || got[0] != "Edit file retry.go?" {
-		t.Fatalf("lastLines() = %q", got)
+func TestNumberedMenuAnswersFromTheDashboard(t *testing.T) {
+	if n := menuOptions(previewSnapshot); n != 2 {
+		t.Fatalf("menuOptions() = %d, want 2", n)
+	}
+	if n := menuOptions("● thinking\n✓ done"); n != 0 {
+		t.Fatalf("plain output is not a menu, got %d", n)
+	}
+	m := newTestModel(120, 30, demoEntries()...)
+	m.handleKey(keyMsg("j")) // feat/retry-backoff, waiting on a 2-option menu
+	if f := ansi.Strip(m.renderFooter()); !strings.Contains(f, "1–2 answer") {
+		t.Fatalf("footer should offer the menu's numbers: %q", f)
+	}
+	m.handleKey(keyMsg("3"))
+	if !strings.Contains(m.toast.text, "no option 3") {
+		t.Fatalf("an option the menu doesn't have should say so, got %q", m.toast.text)
+	}
+}
+
+func TestDeleteWorksFromTheDiffAndOtherKeysLeaveIt(t *testing.T) {
+	m := newTestModel(120, 30, demoEntries()...)
+	m.handleKey(keyMsg("j"))
+	m.Update(diffReadyMsg{path: "/tmp/feat-retry", branch: "feat/retry-backoff", result: worktree.DiffResult{Files: []worktree.DiffFile{
+		{Name: "a.go", Status: "M", Added: 1, Patch: "@@ -1 +1 @@\n-a\n+b"},
+	}}})
+	if m.mode != modeDiff {
+		t.Fatalf("mode = %v, want the diff", m.mode)
+	}
+	m.handleKey(keyMsg("D"))
+	if m.pendingDelete == nil || m.pendingDelete.wtPath != "/tmp/feat-retry" {
+		t.Fatal("D in the diff should start deleting the reviewed worktree")
+	}
+	m.handleKey(keyMsg("u"))
+	m.handleKey(keyMsg("i"))
+	if m.mode != modeSendInput {
+		t.Fatalf("i in the diff should open the reply prompt, mode = %v", m.mode)
+	}
+}
+
+func TestEnterRunsAnExitedAgentInsteadOfAttaching(t *testing.T) {
+	m := newTestModel(120, 30, demoEntries()...)
+	m.handleKey(keyMsg("j"))
+	m.handleKey(keyMsg("j"))
+	m.handleKey(keyMsg("j")) // feat/a-very-long…: done
+	if f := ansi.Strip(m.renderFooter()); !strings.Contains(f, "⏎ run") {
+		t.Fatalf("a finished agent's ⏎ should say run: %q", f)
 	}
 }
 

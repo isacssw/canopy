@@ -52,6 +52,17 @@ func needEntry(m *Model) (bool, string) {
 	return true, ""
 }
 
+// canRun reports whether an agent can start in the selected worktree.
+func canRun(m *Model) (bool, string) {
+	if ok, why := needEntry(m); !ok {
+		return ok, why
+	}
+	if isActive(m.selected().agent.Status()) {
+		return false, "already running"
+	}
+	return true, ""
+}
+
 func (m *Model) commands() []command {
 	k := m.keys
 	cmds := []command{
@@ -75,15 +86,7 @@ func (m *Model) commands() []command {
 			m.enterInput(modeSendInput, "")
 			return nil
 		}},
-		{title: "Run agent", key: k.Run, avail: func(m *Model) (bool, string) {
-			if ok, why := needEntry(m); !ok {
-				return ok, why
-			}
-			if isActive(m.selected().agent.Status()) {
-				return false, "already running"
-			}
-			return true, ""
-		}, run: func(m *Model) tea.Cmd { return m.startRun() }},
+		{title: "Run agent", key: k.Run, avail: canRun, run: func(m *Model) tea.Cmd { return m.startRun() }},
 		{title: "Attach to agent", key: k.Attach, avail: func(m *Model) (bool, string) {
 			if ok, why := needEntry(m); !ok {
 				return ok, why
@@ -116,6 +119,9 @@ func (m *Model) commands() []command {
 			return m.openEditor(editorTarget{Dir: m.selected().wt.Path})
 		}},
 		{title: "Edit file at change", key: k.DiffEdit, where: inDiff, avail: func(m *Model) (bool, string) {
+			if ok, why := needEntry(m); !ok {
+				return ok, why
+			}
 			if len(m.diffFiles) == 0 {
 				return false, "no changes"
 			}
@@ -129,7 +135,7 @@ func (m *Model) commands() []command {
 			m.enterInput(modeNewWorktree, "")
 			return nil
 		}},
-		{title: "Delete worktree", key: k.Delete, avail: func(m *Model) (bool, string) {
+		{title: "Delete worktree", key: k.Delete, where: everywhere, avail: func(m *Model) (bool, string) {
 			if ok, why := needEntry(m); !ok {
 				return ok, why
 			}
@@ -163,7 +169,7 @@ func (m *Model) commands() []command {
 		if profiles := m.cfg.ResolvedAgents(); len(profiles) > 1 {
 			for _, p := range profiles {
 				p := p
-				cmds = append(cmds, command{title: "Run agent: " + p.Name, avail: cmds[0].avail,
+				cmds = append(cmds, command{title: "Run agent: " + p.Name, avail: canRun,
 					run: func(m *Model) tea.Cmd { return m.runAgentWithProfile(p) }})
 			}
 		}

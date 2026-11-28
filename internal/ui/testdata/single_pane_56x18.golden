@@ -3,7 +3,7 @@
 ▌ ○ main
   ▲ feat/retry-backoff
   ● fix/login-timeout
-  ✓ feat/a-very-long-branch-…me-for-dark-mode-support
+  ✓ feat/a-very-long-branch-name-for-dark-mode-support
   ✗ chore/deps
 
 
@@ -15,4 +15,4 @@
 
 
 
-  ? help
+  ⏎ run   n new   tab output   ? help

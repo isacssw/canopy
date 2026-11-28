@@ -76,7 +76,7 @@ func TestGuideOverlayShowsLoopStatesAndKeys(t *testing.T) {
 	m := newTestModel(120, 70, entry{wt: worktree.Worktree{Path: "/tmp/project", Branch: "main", IsMain: true}, agent: agent.New()})
 	m.handleKey(keyMsg("?"))
 	view := m.View()
-	for _, want := range []string{"canopy", "needs you", "waiting", "Move", "Agents", "ctrl+p", "quit", "In a diff"} {
+	for _, want := range []string{"canopy", "waiting", "Move", "Agents", "ctrl+p", "quit", "In a diff"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("guide is missing %q:\n%s", want, view)
 		}
@@ -88,12 +88,12 @@ func TestGuideOverlayShowsLoopStatesAndKeys(t *testing.T) {
 }
 
 func TestGuideScrollsWhenTallerThanTerminal(t *testing.T) {
-	m := newTestModel(80, 24, entry{wt: worktree.Worktree{Path: "/tmp/project", Branch: "main", IsMain: true}, agent: agent.New()})
+	m := newTestModel(80, 14, entry{wt: worktree.Worktree{Path: "/tmp/project", Branch: "main", IsMain: true}, agent: agent.New()})
 	m.handleKey(keyMsg("?"))
 	if !strings.Contains(m.View(), "↓ more") {
 		t.Fatal("a guide taller than the terminal should say there's more")
 	}
-	assertFrame(t, m.View(), 80, 24)
+	assertFrame(t, m.View(), 80, 14)
 }
 
 func TestKeyThatDoesNotApplySaysWhy(t *testing.T) {

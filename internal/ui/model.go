@@ -113,11 +113,10 @@ type Model struct {
 	outputVP viewport.Model
 
 	// Diff view state
-	diffFiles      []worktree.DiffFile
-	diffCursor     int
-	diffBranch     string
-	diffFileVP     viewport.Model
-	diffFileScroll int // scroll offset for file list panel
+	diffFiles  []worktree.DiffFile
+	diffCursor int
+	diffBranch string
+	diffFileVP viewport.Model
 
 	worktreeScroll int // first visible entry index in worktree panel
 
@@ -325,6 +324,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for idx := range m.entries {
 			m.bindAgentOnChange(m.entries[idx].wt.Path, m.entries[idx].agent)
 		}
+		if m.mode == modeDiff && (m.selected() == nil || m.selected().wt.Path != selPath) {
+			m.mode = modeNormal // the worktree under review is gone
+		}
 		m.syncOutputViewport()
 		if msg.done != "" {
 			m.stopBusy()
@@ -406,8 +408,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.diffCursor = i
 				}
 			}
-		} else {
-			m.diffFileScroll = 0
 		}
 		m.diffBranch = msg.branch
 		m.mode = modeDiff
@@ -574,10 +574,14 @@ func (m *Model) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if ok, why := needEntry(m); !ok {
 			return m, m.notify(toastInfo, why)
 		}
-		if m.selected().agent.SessionName() != "" {
+		// A live agent: attach. Exited or idle: run (a dead pane is still
+		// reachable with a, to inspect it).
+		if e := m.selected(); isActive(e.agent.Status()) && e.agent.SessionName() != "" {
 			return m, m.attachAgent()
 		}
 		return m, m.startRun()
+	case key.Matches(msg, m.keys.Answer):
+		return m, m.answer(msg.String())
 	case msg.String() == "esc":
 		m.toast = toast{}
 		return m, nil
@@ -629,10 +633,14 @@ func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pendingDelete = nil
 		return m, m.notify(toastInfo, "delete undone")
 	default:
-		// e, o, D, t, ? and the rest come from the same command table as the palette.
+		// e, o, D, t, ? and the rest come from the same command table as the
+		// palette. Anything else (⏎, i, w, x, n, 1–9…) closes the diff and
+		// does what it does on the dashboard.
 		if cmd, ok := m.dispatchKey(msg, true); ok {
 			return m, cmd
 		}
+		m.mode = modeNormal
+		return m.handleNormalKey(msg)
 	}
 	return m, nil
 }
@@ -796,6 +804,39 @@ func (m *Model) nextWaitingIndex() int {
 
 func isActive(s agent.Status) bool {
 	return s == agent.StatusRunning || s == agent.StatusWaiting
+}
+
+// menuRe matches a numbered option in an agent's menu ("❯ 1. Yes", "  2. No").
+var menuRe = regexp.MustCompile(`^\s*[❯›>]?\s*([1-9])[.)]\s`)
+
+// menuOptions is how many numbered options the waiting agent's last block of
+// output offers (0 when it isn't a menu).
+func menuOptions(snapshot string) int {
+	snap, _ := cleanSnapshot(snapshot)
+	lines := strings.Split(ansi.Strip(snap), "\n")
+	n := 0
+	for i := len(lines) - 1; i >= 0 && i >= len(lines)-12; i-- {
+		if mm := menuRe.FindStringSubmatch(lines[i]); mm != nil {
+			n = max(n, int(mm[1][0]-'0'))
+		} else if strings.TrimSpace(lines[i]) == "" && n > 0 {
+			break
+		}
+	}
+	return n
+}
+
+// answer picks option d in the selected agent's numbered menu.
+func (m *Model) answer(d string) tea.Cmd {
+	e := m.selected()
+	if e == nil || e.agent.Status() != agent.StatusWaiting {
+		return m.notify(toastInfo, "not waiting")
+	}
+	n := menuOptions(e.agent.Snapshot())
+	if n == 0 || int(d[0]-'0') > n {
+		return m.notify(toastInfo, "no option "+d)
+	}
+	e.agent.Press(d)
+	return nil
 }
 
 // startDelete begins the 5-second undoable delete of the selected worktree.
@@ -1001,11 +1042,16 @@ func (m *Model) indexByPath(path string) int {
 }
 
 func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if m.mode != modeNormal {
+	if m.mode != modeNormal && m.mode != modeDiff {
 		return m, nil
 	}
+	before := m.cursor
 	l := m.layout()
 	inList := msg.X < l.listW && (!l.single || !m.showOutput)
+	scroll := &m.outputVP
+	if m.mode == modeDiff {
+		scroll = &m.diffFileVP
+	}
 	switch msg.Button {
 	case tea.MouseButtonLeft:
 		if msg.Action == tea.MouseActionRelease && inList {
@@ -1017,14 +1063,17 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if inList {
 			m.moveCursor(-1)
 		} else {
-			m.outputVP.ScrollUp(3)
+			scroll.ScrollUp(3)
 		}
 	case tea.MouseButtonWheelDown:
 		if inList {
 			m.moveCursor(1)
 		} else {
-			m.outputVP.ScrollDown(3)
+			scroll.ScrollDown(3)
 		}
+	}
+	if m.mode == modeDiff && m.cursor != before {
+		return m, m.openDiff("") // the diff follows the selection
 	}
 	return m, nil
 }

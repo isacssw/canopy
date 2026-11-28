@@ -62,7 +62,13 @@ func (m *Model) showingDiff() bool {
 }
 
 func (m *Model) renderDashboard(l layout) string {
-	header := m.renderHeader(m.headerContext(), m.hiddenWaiting())
+	// The body first: drawing the list settles its scroll, which the header's
+	// hidden-waiting signal depends on.
+	body := m.renderBody(l)
+	return strings.Join([]string{m.renderHeader(m.headerContext(), m.hiddenWaiting()), body, m.footerGap(), m.renderFooter()}, "\n")
+}
+
+func (m *Model) renderBody(l layout) string {
 	right := func(w, h int) string {
 		if m.showingDiff() {
 			return m.renderDiffPane(w, h)
@@ -78,12 +84,12 @@ func (m *Model) renderDashboard(l layout) string {
 	default:
 		body = lipgloss.JoinHorizontal(lipgloss.Top, m.renderList(l.listW, l.bodyH), m.divider(l.bodyH), right(l.outputW, l.bodyH))
 	}
-	return strings.Join([]string{header, body, m.footerGap(), m.renderFooter()}, "\n")
+	return body
 }
 
 func (m *Model) headerContext() string {
-	if m.showingDiff() && m.diffBranch != "" {
-		return m.repoName() + " · " + m.diffBranch
+	if m.showingDiff() && m.diffBranch != "" && m.layout().single {
+		return m.repoName() + " · " + m.diffBranch // the list (and its selected row) is hidden
 	}
 	return m.repoName()
 }
@@ -119,7 +125,8 @@ func (m *Model) hiddenWaiting() string {
 	for i, e := range m.entries {
 		if e.agent.Status() == agent.StatusWaiting {
 			n++
-			if !m.rowVisible(i) {
+			// The selected agent is on screen even when only its output is.
+			if !m.rowVisible(i) && i != m.cursor {
 				hidden = true
 			}
 		}
@@ -179,13 +186,24 @@ func (m *Model) worktreeRow(i, w int) string {
 
 	badge := ""
 	if m.pendingDelete != nil && m.pendingDelete.wtPath == e.wt.Path {
-		badge = m.onRow(m.st.errorS, sel).Render(fmt.Sprintf("deleting %ds", m.pendingDelete.secsLeft))
+		// The row turns red and counts down; the footer has the undo key.
+		badge = m.onRow(m.st.errorS, sel).Render(fmt.Sprintf("%ds", m.pendingDelete.secsLeft))
+		fg = m.onRow(m.st.errorS, sel)
 	}
 
-	branch := truncateMiddle(branchLabel(e.wt), max(1, w-6-ansi.StringWidth(badge)-1))
+	room := w - 5 // rail, space, symbol, space, and one cell before the divider
+	if badge != "" {
+		room -= ansi.StringWidth(badge) + 2
+	}
+	branch := truncateMiddle(branchLabel(e.wt), max(1, room))
 	line := rail + bg.Render(" ") + state.Render(stateIcon(status)) + bg.Render(" ") + fg.Render(branch)
-	gap := w - ansi.StringWidth(line) - ansi.StringWidth(badge) - 2
-	line += bg.Render(strings.Repeat(" ", max(1, gap))) + badge + bg.Render("  ")
+	if badge != "" {
+		gap := w - ansi.StringWidth(line) - ansi.StringWidth(badge) - 1
+		line += bg.Render(strings.Repeat(" ", max(1, gap))) + badge
+	}
+	if n := ansi.StringWidth(line); n < w {
+		line += bg.Render(strings.Repeat(" ", w-n))
+	}
 	return m.st.selLine(fitLine(line, w), sel)
 }
 
@@ -268,36 +286,50 @@ func as(b key.Binding, label string) key.Binding {
 // label from the keymap; `? help` always follows.
 func (m *Model) footerBindings() []key.Binding {
 	k := m.keys
+	e := m.selected()
+	deleting := e != nil && m.pendingDelete != nil && m.pendingDelete.wtPath == e.wt.Path
+	if deleting {
+		return []key.Binding{k.Undo}
+	}
 	if m.showingDiff() {
-		bs := []key.Binding{k.DiffEdit, k.DiffClose}
+		var bs []key.Binding
 		if len(m.diffFiles) > 1 {
-			bs = append([]key.Binding{k.DiffFile}, bs...)
+			bs = append(bs, k.DiffFile)
 		}
-		if e := m.selected(); e != nil && !e.wt.IsMain && m.pendingDelete == nil {
+		if len(m.diffFiles) > 0 {
+			bs = append(bs, k.DiffEdit)
+		}
+		bs = append(bs, k.DiffClose)
+		if e != nil && !e.wt.IsMain && m.pendingDelete == nil {
 			bs = append(bs, k.Delete) // review leads straight to clean-up
 		}
 		return bs
 	}
-	e := m.selected()
 	if e == nil {
 		return []key.Binding{k.New}
-	}
-	if pd := m.pendingDelete; pd != nil && pd.wtPath == e.wt.Path {
-		return []key.Binding{k.Undo}
 	}
 	var bs []key.Binding
 	switch e.agent.Status() {
 	case agent.StatusWaiting:
+		if n := menuOptions(e.agent.Snapshot()); n > 0 {
+			// Show the real range of the menu ("1–3"), same label.
+			bs = append(bs, key.NewBinding(key.WithKeys(k.Answer.Keys()...), key.WithHelp(fmt.Sprintf("1–%d", n), k.Answer.Help().Desc)))
+		}
 		bs = append(bs, k.Send, as(k.Primary, "attach"))
+		// Chain to the next question, unless the header already points there.
+		if m.nextWaitingIndex() >= 0 && m.hiddenWaiting() == "" {
+			bs = append(bs, k.NextWaiting)
+		}
 	case agent.StatusRunning:
-		bs = append(bs, as(k.Primary, "attach"), k.Kill)
+		bs = append(bs, as(k.Primary, "attach"), k.Diff)
 	case agent.StatusDone, agent.StatusError:
-		bs = append(bs, k.Diff, k.Run)
+		bs = append(bs, as(k.Primary, "run"), k.Diff)
 	default:
-		bs = append(bs, as(k.Primary, "run"), k.New)
-	}
-	if m.nextWaitingIndex() >= 0 && e.agent.Status() != agent.StatusWaiting {
-		bs = append(bs, k.NextWaiting)
+		if m.onlyMainIdle() {
+			bs = append(bs, k.New, as(k.Primary, "run"))
+		} else {
+			bs = append(bs, as(k.Primary, "run"), k.New)
+		}
 	}
 	if m.layout().single {
 		label := "output"
@@ -336,21 +368,24 @@ func (m *Model) renderPrompt() string {
 	var label, keys string
 	switch m.mode {
 	case modeNewWorktree:
-		label = "new worktree"
-		keys = m.hints("⏎", "create", "tab", "from "+m.defaultBase(), "esc", "cancel")
+		label = "new worktree from " + m.defaultBase()
+		keys = m.hints("⏎", "create", "tab", "base", "esc", "cancel")
 	case modeNewWorktreeBase:
 		label = m.newBranch + " from"
 		keys = m.hints("⏎", "create", "esc", "back")
 	case modeSendInput:
-		label = "reply to " + branchLabel(m.selected().wt)
+		label = "reply"
+		if e := m.selected(); e != nil {
+			label = "reply to " + truncateMiddle(branchLabel(e.wt), max(8, m.width/4))
+		}
 		keys = m.hints("⏎", "send", "esc", "cancel")
 	default:
 		return ""
 	}
 	head := "  " + m.st.accent.Render(label) + " " + m.st.accent.Render("›") + " "
-	// The input grows with what's typed, so the keys sit right after it.
+	// A steady input width, so the keys don't move while you type.
 	room := m.width - ansi.StringWidth(head) - ansi.StringWidth(keys) - 6
-	m.input.Width = max(4, min(room, ansi.StringWidth(m.input.Value())+1))
+	m.input.Width = max(4, min(room, 32))
 	line := head + m.input.View() + "   " + keys
 	return fitLine(line, m.width)
 }
@@ -381,15 +416,19 @@ func (m *Model) shortHelp(bindings []key.Binding, width int) string {
 func (m *Model) footerStatus() string {
 	urgent := m.toast.text != "" && (m.toast.kind == toastWarn || m.toast.kind == toastError)
 	if pd := m.pendingDelete; pd != nil && !urgent {
-		rowShown := m.mode == modeNormal && (!m.layout().single || !m.showOutput)
+		rowShown := m.rowVisible(m.indexByPath(pd.wtPath))
+		stops := ""
+		if i := m.indexByPath(pd.wtPath); i >= 0 && isActive(m.entries[i].agent.Status()) {
+			stops = m.st.warn.Render("stops its agent") + "   "
+		}
 		sel := m.selected()
 		if rowShown && sel != nil && sel.wt.Path == pd.wtPath {
-			return "" // the row counts down and the footer keys say u undo delete
+			return stops // the row counts down and the footer keys say u undo
 		}
 		if rowShown {
-			return m.st.key("u") + " " + m.st.keyDesc.Render("undo delete")
+			return stops + m.st.key("u") + " " + m.st.keyDesc.Render("undo")
 		}
-		return m.st.errorS.Render(fmt.Sprintf("deleting %s %ds", pd.branch, pd.secsLeft)) + "  " + m.st.key("u") + " " + m.st.keyDesc.Render("undo")
+		return stops + m.st.errorS.Render(fmt.Sprintf("deleting %s %ds", pd.branch, pd.secsLeft)) + "  " + m.st.key("u") + " " + m.st.keyDesc.Render("undo")
 	}
 	if m.busy != "" {
 		sp := "…"

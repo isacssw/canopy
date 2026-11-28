@@ -326,6 +326,17 @@ func (a *Agent) Send(text string) {
 	_ = tmuxRun("send-keys", "-t", name, "Enter")
 }
 
+// Press sends one key to the agent without Enter, e.g. a menu choice "2".
+func (a *Agent) Press(key string) {
+	a.mu.Lock()
+	name := a.sessionName
+	a.mu.Unlock()
+	if name == "" {
+		return
+	}
+	_ = tmuxRun("send-keys", "-t", name, "-l", key)
+}
+
 // Kill terminates the tmux session and stops polling.
 func (a *Agent) Kill() {
 	a.mu.Lock()

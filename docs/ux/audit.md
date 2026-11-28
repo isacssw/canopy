@@ -216,3 +216,12 @@ Structural blockers both raised beyond the variants: **reply** should be the sam
 create (the card hides the question it answers); **delete** double-gates a reversible action (modal + undo),
 so drop the modal and keep the 5 s undo; clean-up should be reachable from review (`D` in the diff).
 Deferred: an initial task prompt on create, per-row change counts (needs a git call per worktree).
+
+## Round 7 (round-6 winners built)
+
+Captures: `docs/ux/captures/round-7/`.
+
+| Member | Overall | Clarity | Structure/UX | Top blockers |
+|---|---|---|---|---|
+| Claude | 8 | 8.5 | 7.5 | `D` advertised in the diff but ignored; diff silently drops core-loop keys (`i`, `⏎`, `w`); ⏎/`r`/`a` teach two actions three ways and ⏎ attaches to dead panes; `w` shown where useless, hidden where useful; numbered permission menus need `i` + typing; delete kills a running agent without saying so; list truncates branches that fit; guide repeats its flow line and doesn't teach the new diff |
+| Gemini | 8 | 8.5 | 8 | same `D` bug plus countdown/undo visibility in diff and scrolled lists; mouse hit-testing still assumes 2-line rows and is off in the diff; profile run commands use the wrong availability; empty diff offers `e`, header repeats the branch; guide promises keys the palette doesn't have; header badge in single-pane output and duplicated `w`; prompt copy "tab from main" reads backwards, label not truncated; branch truncation |

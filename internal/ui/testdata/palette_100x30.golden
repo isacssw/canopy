@@ -1,9 +1,9 @@
   canopy  project
 
-▌ ○ main                 │  No agent running
-  ▲ feat/retry-backoff   │
-  ● fix/login-timeout    │
-  ✓ feat/a-v…e-su╭────────────────────────────────────────────────────────────────╮
+▌ ○ main                            │  No agent running
+  ▲ feat/retry-backoff              │
+  ● fix/login-timeout               │
+  ✓ feat/a-very-l╭────────────────────────────────────────────────────────────────╮
   ✗ chore/deps   │                                                                │
                  │  › di                                                          │
                  │                                                                │
@@ -11,20 +11,20 @@
                  │    Editor                                                  o   │
                  │                                                                │
                  ╰────────────────────────────────────────────────────────────────╯
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
-                         │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
 
-  ⏎ run   n new   w next waiting   ? help
+  ⏎ run   n new   ? help

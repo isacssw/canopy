@@ -13,6 +13,7 @@ import (
 type keyMap struct {
 	// Moving around
 	Move        key.Binding // j/k as one row in the guide; Up and Down do the work
+	Scroll      key.Binding // J/K as one row in the guide
 	Up          key.Binding
 	Down        key.Binding
 	NextWaiting key.Binding
@@ -23,6 +24,7 @@ type keyMap struct {
 
 	// The selected worktree
 	Primary key.Binding // attach when an agent runs, otherwise run
+	Answer  key.Binding // pick an option in the agent's numbered menu
 	Run     key.Binding
 	Attach  key.Binding
 	Send    key.Binding
@@ -55,6 +57,7 @@ func newKeyMap() keyMap {
 	}
 	return keyMap{
 		Move:        b([]string{"j", "k", "down", "up"}, "j/k", "move"),
+		Scroll:      b([]string{"J", "K"}, "J/K", "scroll"),
 		Up:          b([]string{"k", "up"}, "k/↑", "up"),
 		Down:        b([]string{"j", "down"}, "j/↓", "down"),
 		NextWaiting: b([]string{"w"}, "w", "next waiting"),
@@ -64,6 +67,7 @@ func newKeyMap() keyMap {
 		SwitchPane:  b([]string{"tab"}, "tab", "list/output"),
 
 		Primary: b([]string{"enter"}, "⏎", "attach / run"),
+		Answer:  b([]string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, "1–9", "answer"),
 		Run:     b([]string{"r"}, "r", "run"),
 		Attach:  b([]string{"a"}, "a", "attach"),
 		Send:    b([]string{"i"}, "i", "reply"),
@@ -99,21 +103,23 @@ type keyGroup struct {
 // in the command palette and `canopy --help`.
 func (k keyMap) guideGroups() []keyGroup {
 	return []keyGroup{
-		{"Move", []key.Binding{k.Move, k.NextWaiting}},
-		{"Agents", []key.Binding{k.Primary, k.Send, k.Kill}},
+		{"Move", []key.Binding{k.Move, k.Scroll, k.NextWaiting}},
+		{"Agents", []key.Binding{k.Primary, k.Answer, k.Send, k.Kill}},
 		{"Worktrees", []key.Binding{k.New, k.Diff, k.Open, k.Delete}},
 		{"Canopy", []key.Binding{k.Palette, k.Theme, k.Quit}},
 	}
 }
 
 // diffKeys are the keys shown on the guide's "In a diff" line.
-func (k keyMap) diffKeys() []key.Binding { return []key.Binding{k.DiffFile, k.DiffEdit, k.DiffClose} }
+func (k keyMap) diffKeys() []key.Binding {
+	return []key.Binding{as(k.Move, "worktree"), k.DiffFile, k.DiffEdit, k.Delete, k.DiffClose}
+}
 
 // helpGroups is every binding, for `canopy --help` and the README.
 func (k keyMap) helpGroups() []keyGroup {
 	return []keyGroup{
 		{"Move", []key.Binding{k.Up, k.Down, k.NextWaiting, k.ScrollDown, k.ScrollUp, k.Follow, k.SwitchPane}},
-		{"Agents", []key.Binding{k.Primary, k.Run, k.Attach, k.Send, k.Kill}},
+		{"Agents", []key.Binding{k.Primary, k.Answer, k.Run, k.Attach, k.Send, k.Kill}},
 		{"Worktrees", []key.Binding{k.New, k.Diff, k.Open, k.Delete, k.Undo, k.Refresh}},
 		{"Reviewing a diff", []key.Binding{k.DiffFile, k.DiffPage, k.DiffTop, k.DiffBottom, k.DiffEdit, k.DiffClose}},
 		{"Canopy", []key.Binding{k.Palette, k.Theme, k.Help, k.Quit}},

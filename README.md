@@ -135,15 +135,16 @@ palette says why a command doesn't apply right now.
 | `J/pgdn` `K/pgup` | Scroll the agent output (the footer shows `↑ 40%` while you're scrolled back) |
 | `G` | Back to the live end of the output |
 | `tab` | In a window narrower than 60 columns, switch between the list and the agent output |
-| `⏎` | Attach to the agent, or run one if the worktree is idle |
+| `⏎` | Attach to a running agent, or run one if the worktree is idle or its agent has exited |
+| `1–9` | Pick an option when a waiting agent shows a numbered menu (the footer shows the range, e.g. `1–3 answer`) |
 | `r` | Run an agent (shows a picker when several are configured) |
-| `a` | Attach to the agent's tmux session |
+| `a` | Attach to the agent's tmux session (also an exited one, to inspect it) |
 | `i` | Reply to a waiting agent: a one-line prompt in the footer, the question stays in view |
 | `x` | Stop the agent |
 | `n` | New worktree: type a branch, `⏎` creates it from the main branch and starts the agent (`tab` picks another base) |
 | `d` | Review the worktree's diff in the output pane |
 | `o` | Open the worktree in your editor (see [Editor integration](#editor-integration)) |
-| `D` | Delete the worktree, with 5 seconds to undo |
+| `D` | Delete the worktree, with 5 seconds to undo (the footer warns if it will stop a running agent) |
 | `u` | Undo a pending delete (`esc` works too); other keys keep working during the countdown |
 | `R` | Refresh the worktree list |
 | `ctrl+p` | Command palette (`:` works too) |
@@ -151,7 +152,8 @@ palette says why a command doesn't apply right now.
 | `?` | Guide |
 | `q` | Quit (agents keep running in tmux) |
 
-While the diff is showing (the worktree list stays; `j/k` moves to the next worktree's diff):
+While the diff is showing (the worktree list stays; `j/k` moves to the next worktree's diff, and any other
+dashboard key such as `i` or `⏎` closes the diff and does its usual thing):
 
 | Key | Action |
 |-----|--------|
@@ -274,7 +276,7 @@ marks the selection with reverse video and a `▌` rail, keys in bold, and the f
 
 ### Soft delete
 
-Pressing `D` on a worktree starts a 5-second countdown, shown on the row (`deleting 4s`), with `u undo` in the footer. There's no confirmation step: the countdown is the safety net. Press `u` or `esc` during the countdown to cancel; everything else keeps working. Quitting during the countdown asks you to press `q` again, and cancels the delete. The delete only executes when the timer reaches zero.
+Pressing `D` on a worktree starts a 5-second countdown: the row turns red and counts down (`4s`), with `u undo` in the footer. There's no confirmation step: the countdown is the safety net. Press `u` or `esc` during the countdown to cancel; everything else keeps working. Quitting during the countdown asks you to press `q` again, and cancels the delete. The delete only executes when the timer reaches zero.
 
 ## Editor Integration
 

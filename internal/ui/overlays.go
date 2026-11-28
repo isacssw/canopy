@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -37,18 +36,12 @@ func (m *Model) guideWidth() int { return m.cardWidth(80) }
 
 // guideLines is the guide's scrollable content, w cells wide.
 func (m *Model) guideLines(w int) []string {
-	arrow := m.st.subtle.Render(" → ")
-	k := m.keys
-	step := func(b key.Binding) string { return m.st.key(b.Help().Key) + " " + m.st.muted.Render(b.Help().Desc) }
-	loop := step(k.New) + arrow + m.st.warn.Render(stateIcon(agent.StatusWaiting)) + " " + m.st.muted.Render("needs you") + arrow +
-		step(k.Send) + m.st.subtle.Render(" · ") + step(as(k.Primary, "attach")) + arrow + step(k.Diff) + arrow + step(k.Delete)
-
 	var states []string
 	for _, s := range []agent.Status{agent.StatusIdle, agent.StatusRunning, agent.StatusWaiting, agent.StatusDone, agent.StatusError} {
 		states = append(states, m.st.stateStyle(s, false).Render(stateIcon(s))+" "+m.st.muted.Render(s.String()))
 	}
 
-	lines := []string{loop, "", strings.Join(states, "   "), ""}
+	lines := []string{strings.Join(states, "   "), ""}
 
 	render := func(g keyGroup, colW int) []string {
 		out := []string{m.st.title.Render(g.Title)}
@@ -94,7 +87,8 @@ func (m *Model) guideLines(w int) []string {
 	}
 	return append(lines, "",
 		m.st.title.Render("In a diff")+"   "+strings.Join(diff, "   "),
-		m.st.muted.Render("Everything else is in ")+m.st.key(m.keys.Palette.Help().Key)+m.st.muted.Render(" and canopy --help."))
+		"",
+		m.st.muted.Render("Every key: canopy --help"))
 }
 
 // syncGuide sizes the guide viewport for the current terminal.
@@ -220,25 +214,6 @@ func (m *Model) renderThemeCard() string {
 
 // ── Input cards ──────────────────────────────────────────────────────────────
 
-// lastLines is the agent's last block of output (up to n lines, stopping at a
-// blank line), which is the question it's waiting on.
-func lastLines(s string, n int) []string {
-	s, _ = cleanSnapshot(s)
-	lines := strings.Split(s, "\n")
-	var out []string
-	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
-		l := strings.TrimRight(lines[i], " ")
-		if strings.TrimSpace(l) == "" {
-			if len(out) > 0 {
-				break
-			}
-			continue
-		}
-		out = append([]string{l}, out...)
-	}
-	return out
-}
-
 func (m *Model) renderAgentPickerCard() string {
 	w := m.cardWidth(44)
 	lines := []string{m.st.cardHead.Render("Run"), ""}
@@ -274,15 +249,14 @@ func (m *Model) pickRow(prefix, label, extra string, sel bool, w int) string {
 // entryAtY maps a terminal row to the worktree drawn there, or -1.
 // Rows: header, a blank row, then one line per worktree with a spacer after it.
 func (m *Model) entryAtY(y int) int {
-	row := y - listTop
-	if row < 0 || row%2 == 1 {
+	row := y - listTop // one line per worktree
+	if row < 0 || (m.listPerPage > 0 && row >= m.listPerPage) {
 		return -1
 	}
-	idx := m.worktreeScroll + row/2
-	if idx >= len(m.entries) || (m.listPerPage > 0 && row/2 >= m.listPerPage) {
-		return -1
+	if idx := m.worktreeScroll + row; idx < len(m.entries) {
+		return idx
 	}
-	return idx
+	return -1
 }
 
 // commandTitle is what the palette shows: a keyed command uses its key's one
