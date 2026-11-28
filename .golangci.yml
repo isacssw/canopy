@@ -1,13 +1,19 @@
+# golangci-lint v2 config. CI pins the binary version in .github/workflows/ci.yml; use the same one locally.
+# The v2 default linters (errcheck, govet, ineffassign, staticcheck, unused) cover everything the v1 config
+# enabled: staticcheck now includes gosimple and stylecheck, and gofmt moved to formatters.
+version: "2"
 linters:
+  exclusions:
+    generated: lax
+    # The exclusions v1 applied by default, kept so the migration changes no results beyond the new checks.
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+formatters:
   enable:
     - gofmt
-    - govet
-    - errcheck
-    - staticcheck
-    - unused
-linters-settings:
-  gofmt:
-    simplify: true
-issues:
-  exclude-dirs:
-    - vendor
+  settings:
+    gofmt:
+      simplify: true
