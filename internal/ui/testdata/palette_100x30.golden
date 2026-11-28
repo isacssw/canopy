@@ -1,0 +1,30 @@
+  canopy  project
+
+▌ ○ main                      │  No agent running
+                              │
+  ▲ feat/retry-backoff        │
+                 ╭────────────────────────────────────────────────────────────────╮
+  ● fix/login-tim│                                                                │
+                 │  › di                                                          │
+  ✓ feat/a-very…o│                                                                │
+                 │  ▌ Review diff                                             d   │
+  ✗ chore/deps   │    Open worktree in editor                                 o   │
+                 │                                                                │
+                 ╰────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+
+  ⏎ run   n new   w next ▲   ? help

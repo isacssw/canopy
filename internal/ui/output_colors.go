@@ -94,9 +94,22 @@ func remapSGR(params ansi.Params, theme Theme) string {
 			parts = append(parts, "49")
 			i += read
 		case p == 39:
-			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Text))...)
+			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Fg))...)
+		case p == 2:
+			// Faint text is unreadable on light backgrounds; use the theme's muted colour.
+			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Muted))...)
 		case p == 49:
 			parts = append(parts, "49")
+		case p == 32 || p == 92:
+			// Basic hues map to roles, so the accent stays Canopy's own.
+			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Success))...)
+		case p == 31 || p == 91:
+			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Error))...)
+		case p == 33 || p == 93:
+			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Warn))...)
+		case p == 34 || p == 94 || p == 36 || p == 96 || p == 35 || p == 95:
+			// Blue, cyan and magenta are decorative; red would read as an error.
+			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Info))...)
 		case 30 <= p && p <= 37:
 			parts = append(parts, rgbSGRParams(38, nearestSemanticColor(ansi.BasicColor(p-30), theme))...)
 		case 90 <= p && p <= 97:
@@ -120,13 +133,13 @@ func nearestSemanticColor(c color.Color, theme Theme) ansi.RGBColor {
 	}
 
 	candidates := []semanticColor{
-		{name: "text", value: themeColorToRGB(theme.Text)},
+		{name: "text", value: themeColorToRGB(theme.Fg)},
 		{name: "muted", value: themeColorToRGB(theme.Muted)},
 		{name: "accent", value: themeColorToRGB(theme.Accent)},
-		{name: "green", value: themeColorToRGB(theme.Green)},
-		{name: "yellow", value: themeColorToRGB(theme.Yellow)},
-		{name: "red", value: themeColorToRGB(theme.Red)},
-		{name: "purple", value: themeColorToRGB(theme.Purple)},
+		{name: "green", value: themeColorToRGB(theme.Success)},
+		{name: "yellow", value: themeColorToRGB(theme.Warn)},
+		{name: "red", value: themeColorToRGB(theme.Error)},
+		{name: "blue", value: themeColorToRGB(theme.Info)},
 	}
 
 	best := candidates[0].value
@@ -152,9 +165,9 @@ func neutralSemanticColor(c ansi.RGBColor, theme Theme) (ansi.RGBColor, bool) {
 
 	switch {
 	case luma >= 200:
-		return themeColorToRGB(theme.Text), true
+		return themeColorToRGB(theme.Fg), true
 	case luma <= 90:
-		return themeColorToRGB(theme.Text), true
+		return themeColorToRGB(theme.Fg), true
 	default:
 		return themeColorToRGB(theme.Muted), true
 	}

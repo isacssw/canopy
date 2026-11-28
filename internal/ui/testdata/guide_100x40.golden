@@ -1,0 +1,40 @@
+  canopy  project
+
+▌ ○ main                      │  No agent running
+                              │
+  ▲ feat/retry-backoff        │
+                              │
+  ● fix╭────────────────────────────────────────────────────────────────────────────────────╮
+       │                                                                                    │
+  ✓ fea│  n worktree → ⏎ agent → ▲ needs you → i/a answer → d review                        │
+       │                                                                                    │
+  ✗ cho│  ○ idle   ● running   ▲ waiting   ✓ done   ✗ error                                 │
+       │                                                                                    │
+       │  Move                                     Agents                                   │
+       │  ↑/k       up                             enter     attach / run                   │
+       │  ↓/j       down                           r         run                            │
+       │  w         next waiting agent             a         attach                         │
+       │  J/pgdn    scroll output down             i         reply to waiting agent         │
+       │  K/pgup    scroll output up               x         stop agent                     │
+       │  G         back to live output                                                     │
+       │  tab       list ↔ output                  Diff view                                │
+       │                                           tab       switch files/patch             │
+       │  Worktrees                                J/K       scroll patch faster            │
+       │  n         new worktree                   g         top of patch                   │
+       │  d         review diff                    G         bottom of patch                │
+       │  o         open in editor                 e         edit file at change            │
+       │  D         delete worktree                esc       back to agents                 │
+       │  u         undo delete                                                             │
+       │  R         refresh list                   Canopy                                   │
+       │                                           ctrl+p/:  commands                       │
+       │                                           t         change theme                   │
+       │                                           ?         guide & keys                   │
+       │                                           q         quit · agents keep running     │
+       │                                                                                    │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+
+  ⏎ run   n new   w next ▲   ? help

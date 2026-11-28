@@ -1,0 +1,34 @@
+  canopy  project
+
+  ○ main                            │  ● Update(internal/http/client.go)
+                                    │    ⎿  Updated with 18 additions and 3 removals
+▌ ▲ feat/retry-backoff              │
+                                    │  Edit file internal/http/retry.go?
+  ● fix/login-timeout               │  ❯ 1. Yes
+                                    │    2. No, tell the agent what to do
+  ✓ feat/a-very-lo…k-mode-support   │
+                                    │
+  ✗ chore/deps                      │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+                                    │
+
+  i reply   ⏎ attach   ? help

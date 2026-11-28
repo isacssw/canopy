@@ -1,10 +1,10 @@
 package ui
 
 import (
-	"fmt"
 	"os/exec"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -13,18 +13,9 @@ import (
 	"github.com/isacssw/canopy/internal/config"
 )
 
-// ── Step types ───────────────────────────────────────────────────────────────
-
-type setupStep int
-
-const (
-	stepWelcome   setupStep = iota // logo + tagline, press any key
-	stepAgent                      // configure agent command
-	stepAgentName                  // name for the agent profile
-	stepComplete                   // saved, show what's next
-)
-
-// ── Messages ─────────────────────────────────────────────────────────────────
+// The setup wizard is one screen: which agent command to run. Everything else
+// has a default and can be changed later (t for the theme, the config file for
+// the rest).
 
 type pathCheckMsg struct {
 	command string
@@ -36,360 +27,157 @@ type configSavedMsg struct {
 	err error
 }
 
-// ── Model ────────────────────────────────────────────────────────────────────
+// Seams for tests: the wizard writes the user's config and looks at PATH.
+var (
+	saveSetupConfig = config.Save
+	setupLookPath   = exec.LookPath
+)
 
-type setupStyles struct {
-	card       lipgloss.Style
-	heading    lipgloss.Style
-	ok         lipgloss.Style
-	warn       lipgloss.Style
-	hint       lipgloss.Style
-	summaryKey lipgloss.Style
-	summaryVal lipgloss.Style
+// knownAgents are offered as the default, first one installed wins.
+var knownAgents = []string{"claude", "codex", "aider", "gemini"}
+
+func defaultAgentCommand() string {
+	for _, a := range knownAgents {
+		if _, err := setupLookPath(a); err == nil {
+			return a
+		}
+	}
+	return knownAgents[0]
 }
 
 type SetupModel struct {
-	step              setupStep
-	width, height     int
-	agentInput        textinput.Model
-	agentValid        bool
-	agentChecked      bool
-	agentCheckPending bool
-	lastCheckedVal    string
-	nameInput         textinput.Model
-	pendingAgentCmd   string
-	result            *config.Config
-	styles            setupStyles
+	width, height  int
+	input          textinput.Model
+	checked, found bool
+	lastChecked    string
+	saveErr        string
+	result         *config.Config
+	st             styles
+	theme          Theme
 }
 
 func NewSetupModel() *SetupModel {
-	theme := ThemeByName("")
 	ti := textinput.New()
-	ti.SetValue("claude")
-	ti.Prompt = "> "
+	ti.SetValue(defaultAgentCommand())
+	ti.Prompt = ""
 	ti.CharLimit = 80
-
-	ni := textinput.New()
-	ni.Prompt = "> "
-	ni.CharLimit = 40
-
-	return &SetupModel{
-		step:       stepWelcome,
-		agentInput: ti,
-		nameInput:  ni,
-		styles:     newSetupStyles(theme),
-	}
-}
-
-func newSetupStyles(t Theme) setupStyles {
-	return setupStyles{
-		card: lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(t.Border).
-			Padding(1, 3),
-		heading: lipgloss.NewStyle().
-			Foreground(t.Text).
-			Bold(true),
-		ok: lipgloss.NewStyle().
-			Foreground(t.Green),
-		warn: lipgloss.NewStyle().
-			Foreground(t.Yellow),
-		hint: lipgloss.NewStyle().
-			Foreground(t.Muted),
-		summaryKey: lipgloss.NewStyle().
-			Foreground(t.Muted),
-		summaryVal: lipgloss.NewStyle().
-			Foreground(t.Accent).
-			Bold(true),
-	}
+	ti.Cursor.SetMode(cursor.CursorStatic)
+	m := &SetupModel{input: ti, theme: builtinThemes[0]}
+	m.st = newStyles(m.theme)
+	m.input.TextStyle = m.st.fg
+	m.input.Cursor.Style = m.st.accent
+	m.input.CursorEnd()
+	return m
 }
 
 // Result returns the saved config, or nil if the user cancelled.
 func (m *SetupModel) Result() *config.Config { return m.result }
 
-// ── Init ─────────────────────────────────────────────────────────────────────
-
-func (m *SetupModel) Init() tea.Cmd { return nil }
-
-// ── Update ───────────────────────────────────────────────────────────────────
+func (m *SetupModel) Init() tea.Cmd {
+	m.lastChecked = m.input.Value()
+	return tea.Batch(m.input.Focus(), m.checkPathCmd(m.input.Value()))
+}
 
 func (m *SetupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-
-	case tea.KeyMsg:
-		return m.handleKey(msg)
-
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
 	case pathCheckMsg:
-		// Ignore stale responses from superseded checks.
-		if msg.command == m.agentInput.Value() {
-			m.agentCheckPending = false
-			m.agentChecked = true
-			m.agentValid = msg.found
+		if msg.command == m.input.Value() {
+			m.checked, m.found = true, msg.found
 		}
-
+		return m, nil
 	case configSavedMsg:
 		if msg.err != nil {
-			// Surface error as a status but stay on the agent step.
-			m.agentCheckPending = false
-			m.agentChecked = true
-			m.agentValid = false
+			m.saveErr = "couldn't save: " + msg.err.Error()
 			return m, nil
 		}
 		m.result = msg.cfg
-		m.step = stepComplete
-	}
-
-	// Propagate non-key messages (e.g. cursor blink) to the active input.
-	if m.step == stepAgent {
-		var cmd tea.Cmd
-		m.agentInput, cmd = m.agentInput.Update(msg)
-		return m, cmd
-	}
-	if m.step == stepAgentName {
-		var cmd tea.Cmd
-		m.nameInput, cmd = m.nameInput.Update(msg)
-		return m, cmd
-	}
-
-	return m, nil
-}
-
-func (m *SetupModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
-	}
-
-	switch m.step {
-
-	case stepWelcome:
-		if msg.String() == "esc" {
-			return m, tea.Quit
-		}
-		m.step = stepAgent
-		blinkCmd := m.agentInput.Focus()
-		m.lastCheckedVal = m.agentInput.Value()
-		m.agentCheckPending = true
-		return m, tea.Batch(blinkCmd, m.checkPathCmd(m.agentInput.Value()))
-
-	case stepAgent:
+	case tea.KeyMsg:
 		switch msg.String() {
-		case "esc":
+		case "ctrl+c", "esc":
 			return m, tea.Quit
 		case "enter":
-			val := strings.TrimSpace(m.agentInput.Value())
-			if val == "" {
-				val = "claude"
+			cmd := strings.TrimSpace(m.input.Value())
+			if cmd == "" {
+				cmd = defaultAgentCommand()
 			}
-			m.pendingAgentCmd = val
-			defaultName := cmdline.Executable(val)
-			if defaultName == "" {
-				defaultName = val
-			}
-			m.nameInput.SetValue(defaultName)
-			m.step = stepAgentName
-			return m, m.nameInput.Focus()
-		default:
-			var cmd tea.Cmd
-			m.agentInput, cmd = m.agentInput.Update(msg)
-			newVal := m.agentInput.Value()
-			if newVal != m.lastCheckedVal {
-				m.lastCheckedVal = newVal
-				m.agentChecked = false
-				m.agentCheckPending = true
-				return m, tea.Batch(cmd, m.checkPathCmd(newVal))
-			}
-			return m, cmd
-		}
-
-	case stepAgentName:
-		switch msg.String() {
-		case "esc":
-			m.step = stepAgent
-			return m, m.agentInput.Focus()
-		case "enter":
-			name := strings.TrimSpace(m.nameInput.Value())
-			if name == "" {
-				name = cmdline.Executable(m.pendingAgentCmd)
-				if name == "" {
-					name = m.pendingAgentCmd
-				}
-			}
-			return m, m.saveConfigCmd(name, m.pendingAgentCmd)
-		default:
-			var cmd tea.Cmd
-			m.nameInput, cmd = m.nameInput.Update(msg)
-			return m, cmd
-		}
-
-	case stepComplete:
-		if msg.String() == "enter" || msg.String() == "esc" {
-			return m, tea.Quit
+			return m, m.saveConfigCmd(cmd)
 		}
 	}
-
-	return m, nil
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	if v := m.input.Value(); v != m.lastChecked {
+		m.lastChecked, m.checked = v, false
+		return m, tea.Batch(cmd, m.checkPathCmd(v))
+	}
+	return m, cmd
 }
-
-// ── Commands ─────────────────────────────────────────────────────────────────
 
 func (m *SetupModel) checkPathCmd(command string) tea.Cmd {
 	return func() tea.Msg {
 		exe := cmdline.Executable(command)
 		if exe == "" {
-			return pathCheckMsg{command: command, found: false}
+			return pathCheckMsg{command: command}
 		}
-		_, err := exec.LookPath(exe)
+		_, err := setupLookPath(exe)
 		return pathCheckMsg{command: command, found: err == nil}
 	}
 }
 
-func (m *SetupModel) saveConfigCmd(name, agentCmd string) tea.Cmd {
+func (m *SetupModel) saveConfigCmd(agentCmd string) tea.Cmd {
+	name := cmdline.Executable(agentCmd)
+	if name == "" {
+		name = agentCmd
+	}
 	return func() tea.Msg {
-		cfg := &config.Config{
-			Agents: []config.AgentProfile{{Name: name, Command: agentCmd}},
-		}
-		if err := config.Save(cfg); err != nil {
+		cfg := &config.Config{Agents: []config.AgentProfile{{Name: name, Command: agentCmd}}}
+		if err := saveSetupConfig(cfg); err != nil {
 			return configSavedMsg{err: err}
 		}
 		return configSavedMsg{cfg: cfg}
 	}
 }
 
-// ── View ─────────────────────────────────────────────────────────────────────
-
 func (m *SetupModel) View() string {
 	if m.width == 0 {
 		return ""
 	}
+	w := max(30, min(56, m.width-8))
+	m.input.Width = w - 4
 
-	cardW := m.width - 4
-	if cardW > 72 {
-		cardW = 72
+	logo := m.st.brand.Render(logoASCII)
+	if w < lipgloss.Width(logoASCII) || m.height < 22 {
+		logo = m.st.brand.Render("canopy")
 	}
-
-	var inner string
-	switch m.step {
-	case stepWelcome:
-		inner = m.viewWelcome(cardW)
-	case stepAgent:
-		inner = m.viewAgent()
-	case stepAgentName:
-		inner = m.viewAgentName()
-	case stepComplete:
-		inner = m.viewComplete()
+	status := ""
+	switch {
+	case m.saveErr != "":
+		status = m.st.errorS.Render(m.saveErr)
+	case m.checked && m.found:
+		status = m.st.success.Render("✓ on PATH")
+	case m.checked:
+		status = m.st.warn.Render("not on PATH")
 	}
-
-	card := m.styles.card.Width(cardW).Render(inner)
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, card)
-}
-
-func (m *SetupModel) viewWelcome(_ int) string {
-	logo := lipgloss.NewStyle().Foreground(colorForest).Bold(true).Render(logoASCII)
-	tag := lipgloss.NewStyle().Foreground(colorBark).Render(Tagline)
-	hint := m.styles.hint.Render("press any key to begin setup")
-
-	return lipgloss.JoinVertical(lipgloss.Left,
+	lines := []string{
 		logo,
 		"",
-		"  "+tag,
+		m.st.muted.Render(Tagline),
 		"",
-		"  "+hint,
-	)
-}
-
-func (m *SetupModel) viewAgent() string {
-	step := m.styles.hint.Render("step 1 / 3")
-	heading := m.styles.heading.Render("Agent Command")
-	desc := m.styles.hint.Render(
-		"Command used to launch an AI coding agent in each worktree,\n" +
-			"for example `claude`, `codex` or `aider`. Defaults to `claude`.\n" +
-			"Claude Code and Codex prompts are detected automatically; for other\n" +
-			"agents, set idle_timeout_secs in the config to spot when they wait.",
-	)
-
-	input := m.agentInput.View()
-
-	var validation string
-	switch {
-	case m.agentCheckPending:
-		validation = m.styles.hint.Render("  checking…")
-	case m.agentChecked && m.agentValid:
-		validation = m.styles.ok.Render("  ✓ found in PATH")
-	case m.agentChecked && !m.agentValid:
-		validation = m.styles.warn.Render("  ⚠ not found in PATH — you can still continue")
+		"",
+		m.st.fg.Render("Agent command"),
+		m.st.accent.Render("› ") + m.input.View(),
+		status,
+		"",
+		m.st.key("⏎") + " " + m.st.muted.Render("start") + "   " + m.st.key("esc") + " " + m.st.muted.Render("quit"),
 	}
-
-	hint := m.styles.hint.Render("enter to continue  •  esc to cancel")
-
-	parts := []string{step, "", heading, "", desc, "", input}
-	if validation != "" {
-		parts = append(parts, validation)
+	joined := lipgloss.JoinVertical(lipgloss.Left, lines...)
+	body := fitBlock(joined, max(w, lipgloss.Width(logo)), lipgloss.Height(joined))
+	frame := fitBlock(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body), m.width, m.height)
+	if m.st.plain {
+		return frame
 	}
-	parts = append(parts, "", hint)
-
-	return lipgloss.JoinVertical(lipgloss.Left, parts...)
-}
-
-func (m *SetupModel) viewAgentName() string {
-	step := m.styles.hint.Render("step 2 / 3")
-	heading := m.styles.heading.Render("Agent Name")
-	desc := m.styles.hint.Render(
-		"A short label for this agent profile, shown in the picker.\n" +
-			"Press enter to accept the default.",
-	)
-	input := m.nameInput.View()
-	hint := m.styles.hint.Render("enter to continue  •  esc to go back")
-
-	return lipgloss.JoinVertical(lipgloss.Left,
-		step, "", heading, "", desc, "", input, "", hint,
-	)
-}
-
-func (m *SetupModel) viewComplete() string {
-	heading := m.styles.ok.Bold(true).Render("Setup complete!")
-	saved := m.styles.ok.Render(
-		fmt.Sprintf("  ✓ configuration saved to %s", config.DefaultConfigPath()),
-	)
-
-	profile := m.result.ResolvedAgents()[0]
-	summary := lipgloss.JoinVertical(lipgloss.Left,
-		lipgloss.JoinHorizontal(lipgloss.Top,
-			m.styles.summaryKey.Render("  name     "),
-			m.styles.summaryVal.Render(profile.Name),
-		),
-		lipgloss.JoinHorizontal(lipgloss.Top,
-			m.styles.summaryKey.Render("  command  "),
-			m.styles.summaryVal.Render(profile.Command),
-		),
-	)
-
-	tip := m.styles.hint.Render("tip: add more agents in ~/.config/canopy/config.json")
-
-	whatsNext := lipgloss.JoinVertical(lipgloss.Left,
-		m.styles.heading.Render("what's next"),
-		"",
-		m.styles.hint.Render("  n   create a new worktree"),
-		m.styles.hint.Render("  r   run an agent in the selected worktree"),
-		m.styles.hint.Render("  a   attach to a running agent session"),
-	)
-
-	hint := m.styles.hint.Render("press enter to launch canopy")
-
-	return lipgloss.JoinVertical(lipgloss.Left,
-		heading,
-		"",
-		saved,
-		"",
-		summary,
-		"",
-		tip,
-		"",
-		whatsNext,
-		"",
-		hint,
-	)
+	return paintTheme(frame, m.theme)
 }

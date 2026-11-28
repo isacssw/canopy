@@ -6,7 +6,18 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
-- `canopy --help` and the setup wizard no longer describe Canopy as a Claude Code tool: it runs any terminal coding agent. Setup names `claude`, `codex` and `aider` as examples and points other agents to `idle_timeout_secs` for waiting detection.
+- A calmer dashboard: no panel boxes, one line per worktree, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The diff view hides git's header lines.
+- New look and feel: a Canopy theme (leaf-green on dark) is the default, with `canopy-light`, `catppuccin`, `tokyo-night`, `gruvbox` and `nord`. `t` previews and switches themes at runtime and saves the choice; `github-dark` and `light` still work as aliases. Canopy paints the theme's background (set `terminal_background` to keep yours). Every theme meets 4.5:1 text contrast, and `NO_COLOR` gets reverse-video selection and bold keys instead of colour.
+- Command palette: `ctrl+p` or `:` searches every action, shows its key, and says why one doesn't apply. Keys that don't apply now say why in the footer instead of doing nothing.
+- `?` is now a short guide that fits one screen: the core loop on one line, the state symbols, and every key. The first-run setup is a single screen asking which agent to run, prefilled with the first of `claude`, `codex`, `aider` or `gemini` it finds; the theme defaults and `t` changes it.
+- `o` opens the selected worktree in your editor from the dashboard (`e` still opens the diff file at the change). The editor comes from the new `editor` setting, then `$VISUAL`, `$EDITOR`, `nvim`, `vi`; `editor_mode` can open it in a tmux window or split instead of suspending Canopy.
+- `w` jumps to the next waiting agent, `J`/`K` scroll the agent output, and `enter` attaches (or runs an agent on an idle worktree). The waiting icon is now `▲`; a footer note appears only when the waiting agent is scrolled out of view.
+- Fixed: the status bar wrapped on terminals narrower than about 130 columns and pushed the top of the screen off. Layout now fits any size from 44×10; below 60 columns `tab` switches between the list and the output.
+- Fixed: an agent that had already exited when Canopy started showed no output; its last output is shown now. Messages such as errors clear after a few seconds instead of staying in the status bar.
+- Changed: during the 5-second delete countdown only `u` and `esc` undo; other keys work as usual, and `q` asks twice.
+- Agent output colours now follow the theme by default (`output_colors: "adaptive"`); `preserve` keeps them as the agent printed them.
+- New `reduce_motion` setting (or `CANOPY_REDUCE_MOTION=1`) turns off spinners and cursor blink.
+- `canopy --help` no longer describes Canopy as a Claude Code tool: it runs any terminal coding agent.
 
 ## 0.7.0 (2026-04-13)
 

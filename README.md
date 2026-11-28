@@ -104,7 +104,13 @@ Run from anywhere inside your git repo:
 canopy
 ```
 
-First run will open a short setup wizard to configure your agent command and give it a name.
+The first run asks one question, which agent command to run (prefilled with the first of `claude`, `codex`,
+`aider` or `gemini` on your PATH), then opens the dashboard. Press `?` for the
+guide, or `ctrl+p` (or `:`) for a searchable list of every command. `t` changes the theme.
+
+The core loop: `n` makes a worktree for a task → `enter` starts your agent in it → the list shows `▲ waiting`
+when it needs you (`w` jumps to the next one) → `i` replies or `a` attaches → `d` reviews the diff and `o` opens
+the worktree in your editor → `D` deletes the worktree when you're done.
 
 ```bash
 canopy --help      # show keybinds and usage
@@ -118,25 +124,52 @@ Config is saved to `~/.config/canopy/config.json`.
 
 ## Keybinds
 
+Every key is also in the command palette (`ctrl+p` or `:`), which says why a command doesn't apply right now.
+`canopy --help` prints the same list.
+
 | Key | Action |
 |-----|--------|
-| `↑/↓` or `j/k` | Navigate worktrees |
-| `n` | Create new worktree (prompts for branch + base) |
-| `r` | Run agent in selected worktree (shows picker if multiple agents are configured) |
-| `a` | Attach to the live tmux session (full interactive agent) |
-| `x` | Kill running agent |
-| `d` | View git diff for selected worktree |
-| `D` | Delete worktree (confirm with `y`, then 5-second undo window) |
-| `u` / `esc` | Cancel a pending delete during the countdown |
-| `i` | Send input to agent when it's waiting |
-| `R` | Refresh worktree list |
-| `e` | Open selected diff file in your editor at the changed line |
-| `?` | Toggle keybindings help overlay |
-| `q` | Quit |
+| `↑/k` `↓/j` | Move through worktrees |
+| `w` | Jump to the next agent that's waiting for you |
+| `J/pgdn` `K/pgup` | Scroll the agent output (the footer shows `↑ 40%` while you're scrolled back) |
+| `G` | Back to the live end of the output |
+| `tab` | In a window narrower than 60 columns, switch between the list and the agent output |
+| `enter` | Attach to the agent, or run one if the worktree is idle |
+| `r` | Run an agent (shows a picker when several are configured) |
+| `a` | Attach to the agent's tmux session |
+| `i` | Reply to a waiting agent without attaching |
+| `x` | Stop the agent |
+| `n` | New worktree (branch, then base branch) |
+| `d` | Review the worktree's diff |
+| `o` | Open the worktree in your editor (see [Editor integration](#editor-integration)) |
+| `D` | Delete the worktree (confirm with `y`, then 5 seconds to undo) |
+| `u` | Undo a pending delete (`esc` works too); other keys keep working during the countdown |
+| `R` | Refresh the worktree list |
+| `ctrl+p/:` | Command palette |
+| `t` | Change theme (live preview; `enter` saves it to the config) |
+| `?` | Guide and key reference |
+| `q` | Quit (agents keep running in tmux) |
+
+In the diff view:
+
+| Key | Action |
+|-----|--------|
+| `tab` | Switch between the file list and the patch (`enter` focuses the patch) |
+| `↓/j` `↑/k` | Next/previous file, or scroll the patch |
+| `J/K` | Scroll the patch half a page |
+| `g` `G` | Top / bottom of the patch |
+| `e` | Edit the selected file at its first change |
+| `o` | Open the worktree in your editor |
+| `esc` | Back to the agents (`q` and `d` work too) |
 
 ### Mouse support
 
-Click any worktree in the left panel to select it. Use the scroll wheel to scroll the output panel.
+Click any worktree in the left panel to select it. Use the scroll wheel to scroll the list or the output panel.
+
+### Small terminals
+
+Canopy fits any terminal from 44×10 up. Below 60 columns it shows one pane at a time and `tab` switches between
+the list and the agent output; below 44×10 it asks for a bigger window instead of drawing a broken layout.
 
 ### Attaching to an agent
 
@@ -149,14 +182,15 @@ Press `a` to drop into the agent's tmux session and interact with it directly. C
 | Icon | State | Meaning |
 |------|-------|---------|
 | `○` | idle | No agent running |
-| `●` | running | Agent active |
-| `⚠` | waiting | Agent needs your input, press `i` or `a` |
+| `●` | running | Agent working; its output streams into the right panel |
+| `▲` | waiting | Agent needs your input: press `i` to reply or `a` to attach |
 | `✓` | done | Agent finished cleanly |
-| `✗` | error | Agent exited with error |
+| `✗` | error | Agent exited with an error; `a` shows its session |
 
-When an agent transitions to **waiting**, canopy marks it with a yellow `●` badge in the list and emits a terminal bell, so you notice even when working in another window. The badge clears when you navigate to that worktree.
-
-The status bar shows a live summary of agent counts (e.g. `1 running · 2 waiting`) on the right side.
+Each state has its own symbol as well as its colour, so it never depends on colour alone; the guide (`?`) has the
+legend. When an agent starts **waiting**, Canopy rings the terminal bell and its row
+turns `▲`; if the row is scrolled out of view the footer says so too. `w` jumps to the next waiting agent. When
+the list is longer than the window, the header counts agents per state (e.g. `▲ 2   ● 1   ✓ 3`).
 
 ### Idle timeout
 
@@ -176,7 +210,7 @@ Canopy picks the detection from the agent's command (for example `claude --dange
 
 ## How it works
 
-When you press `r`, canopy creates a detached tmux session named `canopy_<repo-hash>_<branch>` and launches your agent command inside it. The output panel shows a live snapshot of the tmux pane, refreshed every 500ms.
+When you press `r` (or `enter` on an idle worktree), canopy creates a detached tmux session named `canopy_<repo-hash>_<branch>` and launches your agent command inside it. The output panel shows a live snapshot of the tmux pane, refreshed every 500ms.
 
 Session names include a short hash of the repo root, so branches with the same name across different repos never collide.
 
@@ -193,11 +227,13 @@ Agents keep running after you quit canopy. They're just tmux sessions. You can r
     { "name": "claude-yolo", "command": "claude --dangerously-skip-permissions" },
     { "name": "codex", "command": "codex" }
   ],
-  "left_panel_width": 38,
-  "theme": "github-dark",
+  "theme": "canopy",
+  "editor": "nvim",
+  "editor_mode": "suspend",
   "output_colors": "adaptive",
   "idle_timeout_secs": 0,
-  "tmux_prefix": "C-Space"
+  "tmux_prefix": "C-Space",
+  "reduce_motion": false
 }
 ```
 
@@ -207,9 +243,13 @@ With a single agent configured, pressing `r` starts it immediately. With two or 
 |-------|---------|-------------|
 | `agents` | — | List of agent profiles. Each entry has a `name` (label shown in the picker) and a `command` (executable + flags). |
 | `agent_command` | — | **Legacy.** Single agent command, used when `agents` is not set. Existing configs continue to work without any changes. |
-| `left_panel_width` | `38` | Width of the worktree list panel in columns. Minimum `20`. Omit to use the default. |
-| `theme` | `"github-dark"` | UI colour theme. Options: `"github-dark"`, `"nord"`, `"catppuccin"`, `"light"`. Omit or leave empty for the default. |
-| `output_colors` | theme-dependent | Agent output colour handling. Options: `"preserve"` to keep raw ANSI colours from tmux, `"plain"` to strip ANSI and render output with the current theme text colour, or `"adaptive"` to remap ANSI colours into the active theme palette. Defaults to `"adaptive"` for the `light` theme and `"preserve"` otherwise. |
+| `left_panel_width` | about a third of the window | Width of the worktree list in columns. Minimum `20`. Omit to size it to the window. |
+| `theme` | `"canopy"` | UI theme, see [Themes](#themes). `t` changes it at runtime and saves it here. |
+| `editor` | — | Editor command for `o` and `e`, with flags (e.g. `"nvim"`, `"code --wait"`). Overrides `$VISUAL` and `$EDITOR`. |
+| `editor_mode` | `"suspend"` | How terminal editors open: `"suspend"` hands them the terminal and brings Canopy back as it was when they exit; `"tmux-window"` or `"tmux-split"` open them next to Canopy when it runs inside tmux. |
+| `reduce_motion` | `false` | Turns off spinners and the blinking cursor. The `CANOPY_REDUCE_MOTION=1` environment variable does the same. |
+| `terminal_background` | `false` | Keep your terminal's background instead of painting the theme's. |
+| `output_colors` | theme-dependent | Agent output colour handling. Options: `"preserve"` to keep raw ANSI colours from tmux, `"plain"` to strip ANSI and render output with the current theme text colour, or `"adaptive"` to remap ANSI colours into the active theme palette. Defaults to `"adaptive"`, so agent output follows the theme; `"plain"` when `NO_COLOR` is set, and `"preserve"` with `terminal_background` on a dark theme. |
 | `idle_timeout_secs` | `0` | Seconds of no new agent output before status is promoted from **running** to **waiting**. `0` disables the timeout. Useful for agents other than Claude Code and Codex, whose prompts Canopy doesn't recognise. |
 | `tmux_prefix` | — | Custom prefix key for canopy's tmux sessions (e.g. `"C-Space"`, `"C-a"`). Avoids double-prefix when running inside an existing tmux. Omit to use tmux's default (`C-b`). |
 
@@ -217,24 +257,40 @@ With a single agent configured, pressing `r` starts it immediately. With two or 
 
 | Name | Description |
 |------|-------------|
-| `github-dark` | Default, GitHub dark palette |
-| `nord` | Nord palette, cool blues and greens |
-| `catppuccin` | Catppuccin Mocha, pastel dark theme |
-| `light` | Light terminal palette |
+| `canopy` | Default. Dark, with Canopy's leaf-green accent |
+| `canopy-light` | Light version of the default, for light terminals |
+| `catppuccin` | Catppuccin Mocha |
+| `tokyo-night` | Tokyo Night |
+| `gruvbox` | Gruvbox dark |
+| `nord` | Nord |
+
+Every theme uses the same roles (text, muted, accent, success, info, warning, error, border, focus), and every text
+colour has at least 4.5:1 contrast on the theme's background and on the selected row (a test checks this). Canopy
+paints the theme's background, so a theme looks the same on a light or dark terminal; set
+`"terminal_background": true` to keep your own. Older
+names keep working: `github-dark` is now `canopy` and `light` is `canopy-light`. On 256- or 16-colour terminals the
+colours map to the nearest available ones. With [`NO_COLOR`](https://no-color.org) set, Canopy draws no colour and
+marks the selection with reverse video and a `▌` rail, keys in bold, and the focused pane with `▸`.
 
 ### Soft delete
 
-Pressing `D` on a worktree asks for confirmation. After pressing `y`, canopy starts a 5-second countdown displayed in the status bar (`Deleting "branch" in 5s…  [u]ndo`). Press `u`, `esc`, or `n` at any point during the countdown to cancel. The delete only executes when the timer reaches zero.
+Pressing `D` on a worktree asks for confirmation. After pressing `y`, canopy starts a 5-second countdown shown in the footer and on the row (`deleting 4s` on the row, `u undo delete` in the footer). Press `u` or `esc` during the countdown to cancel; everything else keeps working. Quitting during the countdown asks you to press `q` again, and cancels the delete. The delete only executes when the timer reaches zero.
 
 ## Editor Integration
 
-### Neovim
+`o` opens the selected worktree in your editor from the dashboard or the diff view; `e` in the diff view opens the
+selected file at its first changed line. Canopy picks the editor in this order: `editor` in the config, `$VISUAL`,
+`$EDITOR`, then `nvim`, then `vi`. If the editor it picks isn't installed, the footer says so and how to fix it.
 
-For Neovim users, see [canopy.nvim](https://github.com/isacssw/canopy.nvim) for setup instructions and integration.
-
-### VS Code and Cursor
-
-Set `EDITOR=code` or `EDITOR=cursor` and press `e` from diff view. Canopy opens the selected file at the first changed hunk line in your GUI editor.
+- **Terminal editors** (nvim, vim, helix, nano, …) take over the terminal; when you quit them Canopy comes back with
+  the same selection and view, and reloads the diff. Set `"editor_mode": "tmux-window"` or `"tmux-split"` to open
+  them in a tmux window or split next to Canopy instead (when Canopy runs inside tmux).
+- **Neovim, first class:** when Canopy runs inside a Neovim terminal (`$NVIM` is set, as with
+  [canopy.nvim](https://github.com/isacssw/canopy.nvim)), the file opens in that Neovim instead of a nested one:
+  Canopy's window closes if it isn't the only one, and the tab's directory (`:tcd`) moves to the worktree.
+- **Helix and micro** get `file:line`; vim, nvim, nano, kakoune and emacs get `+line file`.
+- **VS Code, Cursor, VSCodium, Windsurf** open at the line with `--goto` and keep Canopy running; Zed, Sublime Text
+  and other GUI editors open `file:line` in the background.
 
 ## Contributing
 
