@@ -1,0 +1,6 @@
+# Secret scanning config, used by CI (.github/workflows/security.yml).
+# Run locally with `gitleaks git . --config .gitleaks.toml` (history) or `gitleaks dir .` (working tree).
+# Nothing is allowlisted yet. If a test fixture ever needs a fake secret, make it obviously fake and add a
+# narrow regex for it here, never a whole path.
+[extend]
+useDefault = true
