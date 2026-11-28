@@ -305,8 +305,10 @@ func (m *SetupModel) viewAgent() string {
 	step := m.styles.hint.Render("step 1 / 3")
 	heading := m.styles.heading.Render("Agent Command")
 	desc := m.styles.hint.Render(
-		"Command used to launch an AI coding agent in each worktree.\n" +
-			"Defaults to `claude` (Claude Code).",
+		"Command used to launch an AI coding agent in each worktree,\n" +
+			"for example `claude`, `codex` or `aider`. Defaults to `claude`.\n" +
+			"Claude Code and Codex prompts are detected automatically; for other\n" +
+			"agents, set idle_timeout_secs in the config to spot when they wait.",
 	)
 
 	input := m.agentInput.View()

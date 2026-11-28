@@ -6,6 +6,8 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
+- `canopy --help` and the setup wizard no longer describe Canopy as a Claude Code tool: it runs any terminal coding agent. Setup names `claude`, `codex` and `aider` as examples and points other agents to `idle_timeout_secs` for waiting detection.
+
 ## 0.7.0 (2026-04-13)
 
 - Pressing `e` in the diff view opens the file at the changed line in VS Code (`code`, `code-insiders`, `codium`) or Cursor when `EDITOR` names one of them. Terminal editors such as vim and nvim work as before. (#29)
