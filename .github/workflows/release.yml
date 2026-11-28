@@ -14,9 +14,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Nothing is published unless the tagged commit is tidy, vets clean and passes the tests.
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go test -race ./...
       - uses: goreleaser/goreleaser-action@v6
         with:
-          version: latest
+          # Same pinned version as the config check in ci.yml.
+          version: v2.20.3
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

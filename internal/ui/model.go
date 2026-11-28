@@ -307,9 +307,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Propagate to active sub-components
 	var cmd tea.Cmd
-	if m.mode == modeNormal {
+	switch m.mode {
+	case modeNormal:
 		m.outputVP, cmd = m.outputVP.Update(msg)
-	} else if m.mode == modeDiff {
+	case modeDiff:
 		m.diffFileVP, cmd = m.diffFileVP.Update(msg)
 	}
 	if m.mode == modeNewWorktree || m.mode == modeNewWorktreeBase ||
