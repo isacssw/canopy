@@ -41,7 +41,7 @@ func main() {
 	}
 
 	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
-		fmt.Println("canopy - manage Claude Code agents across git worktrees")
+		fmt.Println("canopy - run and watch AI coding agents (Claude Code, Codex, others) across git worktrees")
 		fmt.Println()
 		fmt.Println("Usage: canopy [--version] [--help] [status]")
 		fmt.Println()
