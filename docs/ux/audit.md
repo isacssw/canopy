@@ -244,6 +244,9 @@ Captures: `docs/ux/captures/round-8/` (as reviewed) and `docs/ux/captures/final/
 - The header counts only waiting agents that are out of view (`▲ 1  w`).
 - The list reserves room for the countdown, so a deleting row keeps its full name.
 - Footer: finished rows lead with `d diff`, `main` leads with `n new`; no duplicated `u undo`.
+- Found while capturing (neither member flagged it): since the list is sized to the longest branch, the output
+  viewport kept its startup width and every output line ended in `…` (visible in round-8 captures). The panes
+  are now resized whenever the list changes (`TestOutputFitsAfterTheListGrows`).
 
 ## Council summary, part 2
 

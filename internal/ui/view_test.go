@@ -403,3 +403,15 @@ func TestDiffKeepsUnboundKeysAndEscUndoesADelete(t *testing.T) {
 		t.Fatal("a number in the diff shows the question instead of answering it blind")
 	}
 }
+
+func TestOutputFitsAfterTheListGrows(t *testing.T) {
+	m := newTestModel(120, 30) // sized before any worktree is known
+	m.Update(worktreesRefreshedMsg{entries: []entry{
+		{wt: worktree.Worktree{Path: "/tmp/x", Branch: "feat/a-rather-long-branch-name"}, agent: agent.NewWithState(agent.StatusRunning, "hello")},
+	}})
+	for i, l := range strings.Split(ansi.Strip(m.View()), "\n") {
+		if strings.Contains(l, "…") {
+			t.Fatalf("line %d is cut after the list widened: %q", i, l)
+		}
+	}
+}

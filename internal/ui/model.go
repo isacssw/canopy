@@ -327,6 +327,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modeDiff && (m.selected() == nil || m.selected().wt.Path != selPath) {
 			m.mode = modeNormal // the worktree under review is gone
 		}
+		m.resizePanels() // the list's width follows the longest branch
 		m.syncOutputViewport()
 		if msg.done != "" {
 			m.stopBusy()
