@@ -54,7 +54,7 @@ func (m *Model) layout() layout {
 	for _, e := range m.entries {
 		longest = max(longest, ansi.StringWidth(branchLabel(e.wt)))
 	}
-	w := min(max(longest+5, 24), 36)
+	w := min(max(longest+9, 24), 36) // room for a delete countdown too
 	if m.cfg != nil && m.cfg.LeftPanelWidth >= 20 {
 		w = m.cfg.LeftPanelWidth
 	}

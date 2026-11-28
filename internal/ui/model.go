@@ -598,8 +598,15 @@ func (m *Model) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := m.keys
 	switch {
+	case m.pendingDelete != nil && key.Matches(msg, k.Undo):
+		m.pendingDelete = nil
+		return m, m.notify(toastInfo, "delete undone")
 	case key.Matches(msg, k.DiffClose):
 		m.mode = modeNormal
+	case key.Matches(msg, k.Answer):
+		// The question isn't on screen in a diff: show it instead of answering blind.
+		m.mode = modeNormal
+		return m, nil
 	case key.Matches(msg, k.Down), key.Matches(msg, k.Up):
 		before := m.cursor
 		if key.Matches(msg, k.Down) {
@@ -629,18 +636,17 @@ func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.diffFileVP.GotoBottom()
 	case key.Matches(msg, k.Palette):
 		m.openPalette(modeDiff)
-	case m.pendingDelete != nil && key.Matches(msg, k.Undo):
-		m.pendingDelete = nil
-		return m, m.notify(toastInfo, "delete undone")
 	default:
 		// e, o, D, t, ? and the rest come from the same command table as the
-		// palette. Anything else (⏎, i, w, x, n, 1–9…) closes the diff and
-		// does what it does on the dashboard.
+		// palette. A dashboard action (⏎, i, w, x, n…) closes the diff and does
+		// what it does there; any other key is ignored and the diff stays.
 		if cmd, ok := m.dispatchKey(msg, true); ok {
 			return m, cmd
 		}
-		m.mode = modeNormal
-		return m.handleNormalKey(msg)
+		if key.Matches(msg, k.Primary) || m.isDashboardKey(msg) {
+			m.mode = modeNormal
+			return m.handleNormalKey(msg)
+		}
 	}
 	return m, nil
 }
@@ -825,18 +831,35 @@ func menuOptions(snapshot string) int {
 	return n
 }
 
+// isDashboardKey reports whether msg runs a dashboard command.
+func (m *Model) isDashboardKey(msg tea.KeyMsg) bool {
+	for _, c := range m.commands() {
+		if c.in(inDash) && len(c.key.Keys()) > 0 && key.Matches(msg, c.key) {
+			return true
+		}
+	}
+	return false
+}
+
 // answer picks option d in the selected agent's numbered menu.
 func (m *Model) answer(d string) tea.Cmd {
+	if ok, why := needEntry(m); !ok {
+		return m.notify(toastInfo, why)
+	}
 	e := m.selected()
-	if e == nil || e.agent.Status() != agent.StatusWaiting {
+	if e.agent.Status() != agent.StatusWaiting {
 		return m.notify(toastInfo, "not waiting")
+	}
+	if l := m.layout(); l.single && !m.showOutput {
+		m.showOutput = true // show the question before answering it
+		return nil
 	}
 	n := menuOptions(e.agent.Snapshot())
 	if n == 0 || int(d[0]-'0') > n {
 		return m.notify(toastInfo, "no option "+d)
 	}
 	e.agent.Press(d)
-	return nil
+	return m.notify(toastSuccess, "sent "+d)
 }
 
 // startDelete begins the 5-second undoable delete of the selected worktree.

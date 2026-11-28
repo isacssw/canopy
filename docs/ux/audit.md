@@ -225,3 +225,43 @@ Captures: `docs/ux/captures/round-7/`.
 |---|---|---|---|---|
 | Claude | 8 | 8.5 | 7.5 | `D` advertised in the diff but ignored; diff silently drops core-loop keys (`i`, `⏎`, `w`); ⏎/`r`/`a` teach two actions three ways and ⏎ attaches to dead panes; `w` shown where useless, hidden where useful; numbered permission menus need `i` + typing; delete kills a running agent without saying so; list truncates branches that fit; guide repeats its flow line and doesn't teach the new diff |
 | Gemini | 8 | 8.5 | 8 | same `D` bug plus countdown/undo visibility in diff and scrolled lists; mouse hit-testing still assumes 2-line rows and is off in the diff; profile run commands use the wrong availability; empty diff offers `e`, header repeats the branch; guide promises keys the palette doesn't have; header badge in single-pane output and duplicated `w`; prompt copy "tab from main" reads backwards, label not truncated; branch truncation |
+
+## Round 8 (round-7 blockers fixed; last round of part 2)
+
+Captures: `docs/ux/captures/round-8/` (as reviewed) and `docs/ux/captures/final/` (after the fixes below).
+
+| Member | Overall | Clarity | Structure/UX | Top blockers |
+|---|---|---|---|---|
+| Claude | 8.5 | 9 | 8 | `1–9` answers a question you can't see (narrow list, diff); clean-up is one delete at a time; the countdown cuts the name; header counts all waiting, not the hidden ones; `o` and `e` are two editor keys; "start the next task" stops at a blank agent; `main` leads with ⏎ run |
+| Gemini | 8.5 | 8.5 | 8.5 | `esc` closes the diff instead of undoing a delete, unbound keys close the diff; narrow footer drops `tab output`; `1–9` skips the delete lock and gives no feedback; prompt input capped at 32 cells; countdown cuts the name; finished rows lead with ⏎ run |
+
+### Fixed after round 8 (bugs and loop friction both named; not re-scored)
+
+- In the diff, `u`/`esc` undo a pending delete first; keys with no meaning keep the diff open; `1–9` closes the
+  diff to show the question instead of answering blind.
+- `1–9` respects the pending-delete lock, confirms with "sent 2", and in a narrow list first switches to the
+  output so the question is visible; the narrow footer leads with `tab output`.
+- The header counts only waiting agents that are out of view (`▲ 1  w`).
+- The list reserves room for the countdown, so a deleting row keeps its full name.
+- Footer: finished rows lead with `d diff`, `main` leads with `n new`; no duplicated `u undo`.
+
+## Council summary, part 2
+
+| Round | Claude (overall · clarity · structure) | Gemini (overall · clarity · structure) | What the round did |
+|---|---|---|---|
+| 6 | 8 · 8.5 · 7 | 7 · 8 · 6 | scored the shipped design; picked one variation per part |
+| 7 | 8 · 8.5 · 7.5 | 8 · 8.5 · 8 | built the winners: compact stable list, diff in the output pane, footer prompts, one-step create + auto-start, delete without confirm, one label per action, trimmed guide, Gruvbox |
+| 8 | 8.5 · 9 · 8 | 8.5 · 8.5 · 8.5 | `1–9` answers, `D` from review, ⏎ attach-or-run, mouse fixes, list sized to branches, guide teaches the diff |
+
+9/10 overall wasn't reached within the 3-round cap. What still stands (deferred, each is a feature or a
+behaviour decision for Isac rather than a fix):
+
+- **A task with the new worktree** (both, rounds 6–8): `n feat/x` starts an agent with no instructions; typing the
+  task in the same prompt and sending it as the first message would close the loop. Needs a decision on how to
+  hand a prompt to different agents (CLI argument vs. keystrokes after start).
+- **Batch clean-up** (Claude): a second `D` during a countdown is refused; committing the pending delete and
+  starting the next would make clearing several finished worktrees faster, at the cost of a shorter undo.
+- **One editor key** (Claude): `o` (worktree) and `e` (file at change) could merge into `o` in the diff.
+- **Per-row change counts** (Gemini, round 6): `+N −M` on rows needs a git call per worktree.
+- The placeholder agent's shell echo (`sh-3.2$ exec …`) shows in captures; Claude Code and Codex clear the
+  screen, so real agents don't show it. Canopy could start the agent without a shell later.

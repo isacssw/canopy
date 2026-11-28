@@ -6,16 +6,16 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
-- A calmer dashboard: no panel boxes, compact one-line worktree rows in a stable order, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The header says `▲ 2  w` only when a waiting agent is out of view.
+- A calmer dashboard: no panel boxes, compact one-line worktree rows in a stable order, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The header says `▲ 1  w` only when a waiting agent is out of view.
 - `d` shows the diff in the output pane while the worktree list stays: `j/k` moves to the next worktree's diff, `[ ]` steps through files and `D` deletes straight from review. Git's header lines are hidden.
 - `n` is a one-line prompt in the footer: type a branch, `⏎` creates it from the main branch and starts the agent (`tab` picks another base). `i` replies in the same footer prompt, so the agent's question stays in view. `D` no longer asks for confirmation; the 5-second undo is the safety net.
 - Each action has one short label shared by the footer, the palette and the `?` guide; the guide teaches only the core keys, and `canopy --help` lists them all.
 - `1`–`9` answers a waiting agent's numbered menu straight from the dashboard. `⏎` attaches only to a live agent and runs a new one otherwise. The worktree list is as wide as the longest branch (24–36 columns).
 - New look and feel: a Canopy theme (leaf-green on dark) is the default, with `canopy-light`, `catppuccin`, `tokyo-night`, `gruvbox` and `nord`. `t` previews and switches themes at runtime and saves the choice; `github-dark` and `light` still work as aliases. Canopy paints the theme's background (set `terminal_background` to keep yours). Every theme meets 4.5:1 text contrast, and `NO_COLOR` gets reverse-video selection and bold keys instead of colour.
 - Command palette: `ctrl+p` or `:` searches every action, shows its key, and says why one doesn't apply. Keys that don't apply now say why in the footer instead of doing nothing.
-- `?` is now a short guide that fits one screen: the core loop on one line, the state symbols, and every key. The first-run setup is a single screen asking which agent to run, prefilled with the first of `claude`, `codex`, `aider` or `gemini` it finds; the theme defaults and `t` changes it.
+- `?` is now a short guide that fits one screen: the state symbols and the core keys (`canopy --help` lists every key). The first-run setup is a single screen asking which agent to run, prefilled with the first of `claude`, `codex`, `aider` or `gemini` it finds; the theme defaults and `t` changes it.
 - `o` opens the selected worktree in your editor from the dashboard (`e` still opens the diff file at the change). The editor comes from the new `editor` setting, then `$VISUAL`, `$EDITOR`, `nvim`, `vi`; `editor_mode` can open it in a tmux window or split instead of suspending Canopy.
-- `w` jumps to the next waiting agent, `J`/`K` scroll the agent output, and `enter` attaches (or runs an agent on an idle worktree). The waiting icon is now `▲`; a footer note appears only when the waiting agent is scrolled out of view.
+- `w` jumps to the next waiting agent and `J`/`K` scroll the agent output. The waiting icon is now `▲`.
 - Fixed: the status bar wrapped on terminals narrower than about 130 columns and pushed the top of the screen off. Layout now fits any size from 44×10; below 60 columns `tab` switches between the list and the output.
 - Fixed: an agent that had already exited when Canopy started showed no output; its last output is shown now. Messages such as errors clear after a few seconds instead of staying in the status bar.
 - Changed: during the 5-second delete countdown only `u` and `esc` undo; other keys work as usual, and `q` asks twice.

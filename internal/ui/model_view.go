@@ -121,17 +121,14 @@ func (m *Model) renderHeader(context, right string) string {
 // somewhere you can't see (scrolled out of the list, or the list is hidden).
 // When every waiting row is on screen, its ▲ says it already.
 func (m *Model) hiddenWaiting() string {
-	n, hidden := 0, false
+	n := 0
 	for i, e := range m.entries {
-		if e.agent.Status() == agent.StatusWaiting {
+		// The selected agent is on screen even when only its output is.
+		if e.agent.Status() == agent.StatusWaiting && !m.rowVisible(i) && i != m.cursor {
 			n++
-			// The selected agent is on screen even when only its output is.
-			if !m.rowVisible(i) && i != m.cursor {
-				hidden = true
-			}
 		}
 	}
-	if !hidden {
+	if n == 0 {
 		return ""
 	}
 	return m.st.warn.Render(fmt.Sprintf("%s %d", stateIcon(agent.StatusWaiting), n)) + "  " + m.st.key(m.keys.NextWaiting.Help().Key)
@@ -309,9 +306,13 @@ func (m *Model) footerBindings() []key.Binding {
 		return []key.Binding{k.New}
 	}
 	var bs []key.Binding
+	narrowList := m.layout().single && !m.showOutput
+	if narrowList {
+		bs = append(bs, as(k.SwitchPane, "output")) // what the keys below act on is hidden
+	}
 	switch e.agent.Status() {
 	case agent.StatusWaiting:
-		if n := menuOptions(e.agent.Snapshot()); n > 0 {
+		if n := menuOptions(e.agent.Snapshot()); n > 0 && !narrowList {
 			// Show the real range of the menu ("1–3"), same label.
 			bs = append(bs, key.NewBinding(key.WithKeys(k.Answer.Keys()...), key.WithHelp(fmt.Sprintf("1–%d", n), k.Answer.Help().Desc)))
 		}
@@ -322,21 +323,19 @@ func (m *Model) footerBindings() []key.Binding {
 		}
 	case agent.StatusRunning:
 		bs = append(bs, as(k.Primary, "attach"), k.Diff)
-	case agent.StatusDone, agent.StatusError:
+	case agent.StatusDone:
+		bs = append(bs, k.Diff, as(k.Primary, "run")) // review first
+	case agent.StatusError:
 		bs = append(bs, as(k.Primary, "run"), k.Diff)
 	default:
-		if m.onlyMainIdle() {
+		if e.wt.IsMain {
 			bs = append(bs, k.New, as(k.Primary, "run"))
 		} else {
 			bs = append(bs, as(k.Primary, "run"), k.New)
 		}
 	}
-	if m.layout().single {
-		label := "output"
-		if m.showOutput {
-			label = "list"
-		}
-		bs = append(bs, as(k.SwitchPane, label))
+	if m.layout().single && m.showOutput {
+		bs = append(bs, as(k.SwitchPane, "list"))
 	}
 	return bs
 }
@@ -417,18 +416,18 @@ func (m *Model) footerStatus() string {
 	urgent := m.toast.text != "" && (m.toast.kind == toastWarn || m.toast.kind == toastError)
 	if pd := m.pendingDelete; pd != nil && !urgent {
 		rowShown := m.rowVisible(m.indexByPath(pd.wtPath))
-		stops := ""
+		var parts []string
 		if i := m.indexByPath(pd.wtPath); i >= 0 && isActive(m.entries[i].agent.Status()) {
-			stops = m.st.warn.Render("stops its agent") + "   "
+			parts = append(parts, m.st.warn.Render("stops its agent"))
 		}
-		sel := m.selected()
-		if rowShown && sel != nil && sel.wt.Path == pd.wtPath {
-			return stops // the row counts down and the footer keys say u undo
+		if !rowShown {
+			parts = append(parts, m.st.errorS.Render(fmt.Sprintf("deleting %s %ds", truncateMiddle(pd.branch, max(8, m.width/4)), pd.secsLeft)))
 		}
-		if rowShown {
-			return stops + m.st.key("u") + " " + m.st.keyDesc.Render("undo")
+		// The footer keys already say u undo when the deleting worktree is selected.
+		if sel := m.selected(); sel == nil || sel.wt.Path != pd.wtPath {
+			parts = append(parts, m.st.key("u")+" "+m.st.keyDesc.Render("undo"))
 		}
-		return stops + m.st.errorS.Render(fmt.Sprintf("deleting %s %ds", pd.branch, pd.secsLeft)) + "  " + m.st.key("u") + " " + m.st.keyDesc.Render("undo")
+		return strings.Join(parts, "   ")
 	}
 	if m.busy != "" {
 		sp := "…"

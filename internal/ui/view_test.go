@@ -378,7 +378,28 @@ func TestHeaderFlagsOnlyWaitingAgentsOutOfView(t *testing.T) {
 	}
 	es = append(es, entry{wt: worktree.Worktree{Path: "/tmp/zz", Branch: "zz/last"}, agent: agent.NewWithState(agent.StatusWaiting, "?")})
 	m = newTestModel(100, 14, es...)
-	if h := ansi.Strip(strings.Split(m.View(), "\n")[0]); !strings.Contains(h, "▲ 2  w") {
+	if h := ansi.Strip(strings.Split(m.View(), "\n")[0]); !strings.Contains(h, "▲ 1  w") {
 		t.Fatalf("a waiting agent below the fold should show in the header: %q", h)
+	}
+}
+
+func TestDiffKeepsUnboundKeysAndEscUndoesADelete(t *testing.T) {
+	m := newTestModel(120, 30, demoEntries()...)
+	m.handleKey(keyMsg("j"))
+	m.Update(diffReadyMsg{path: "/tmp/feat-retry", branch: "feat/retry-backoff", result: worktree.DiffResult{Files: []worktree.DiffFile{
+		{Name: "a.go", Status: "M", Added: 1, Patch: "@@ -1 +1 @@\n-a\n+b"},
+	}}})
+	m.handleKey(keyMsg("h"))
+	if m.mode != modeDiff {
+		t.Fatal("a key with no meaning must not close the diff")
+	}
+	m.handleKey(keyMsg("D"))
+	m.handleKey(keyMsg("esc"))
+	if m.pendingDelete != nil || m.mode != modeDiff {
+		t.Fatalf("esc during a delete undoes it and keeps the diff (pending=%v mode=%v)", m.pendingDelete != nil, m.mode)
+	}
+	m.handleKey(keyMsg("2"))
+	if m.mode != modeNormal {
+		t.Fatal("a number in the diff shows the question instead of answering it blind")
 	}
 }

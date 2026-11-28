@@ -125,8 +125,8 @@ Config is saved to `~/.config/canopy/config.json`.
 ## Keybinds
 
 Each action has one short label, used the same way in the footer, the command palette (`ctrl+p` or `:`) and
-the `?` guide. The guide shows only the core keys; the palette and `canopy --help` have all of them, and the
-palette says why a command doesn't apply right now.
+the `?` guide. The guide shows only the core keys and `canopy --help` lists every key; the palette has every
+command and says why one doesn't apply right now.
 
 | Key | Action |
 |-----|--------|
@@ -175,7 +175,7 @@ the list and the agent output; below 44×10 it asks for a bigger window instead 
 
 ### Attaching to an agent
 
-Press `a` to drop into the agent's tmux session and interact with it directly. Canopy suspends while you're attached. Press `Ctrl+b d` to detach and return to canopy.
+Press `⏎` (or `a`) to drop into the agent's tmux session and interact with it directly. Canopy suspends while you're attached. Press `Ctrl+b d` to detach and return to canopy.
 
 > **Nested tmux sessions:** If you're already running inside a tmux session, canopy opens a nested session. To detach from the inner (canopy) session, press `Ctrl+b` twice then `d`. The first `Ctrl+b` is consumed by your outer session, so you need a second one to reach the inner session. To avoid the double-prefix, set `"tmux_prefix": "C-Space"` (or any other key) in your config — canopy's sessions will use that prefix instead.
 
@@ -185,7 +185,7 @@ Press `a` to drop into the agent's tmux session and interact with it directly. C
 |------|-------|---------|
 | `○` | idle | No agent running |
 | `●` | running | Agent working; its output streams into the right panel |
-| `▲` | waiting | Agent needs your input: press `i` to reply or `a` to attach |
+| `▲` | waiting | Agent needs your input: `1–9` picks a menu option, `i` replies, `⏎` attaches |
 | `✓` | done | Agent finished cleanly |
 | `✗` | error | Agent exited with an error; `a` shows its session |
 
