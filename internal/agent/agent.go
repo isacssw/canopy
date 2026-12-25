@@ -63,12 +63,11 @@ const (
 )
 
 var (
-	codexChoiceLineRe  = regexp.MustCompile(`^[›>]\s*\d+\.\s+`)
 	codexConfirmLineRe = regexp.MustCompile(`(?i)press enter to confirm or esc to`)
 	codexSubmitLineRe  = regexp.MustCompile(`(?i)\benter to submit\b.*\besc to (interrupt|cancel)\b`)
 	claudeChoiceLineRe = regexp.MustCompile(`^[❯›]\s+`)
 	claudeYesNoLineRe  = regexp.MustCompile(`(?i)\byes\b.*\b(no|always)\b`)
-	claudeYnPromptLine = regexp.MustCompile(`(?i)\b(y/n|y/N|Y/n|yes/no)\b`)
+	claudeYnPromptLine = regexp.MustCompile(`(?i)\b(y/n|yes/no)\b`)
 )
 
 // SessionNameFor derives a deterministic, tmux-safe session name.
@@ -574,7 +573,6 @@ func snapshotTail(snapshot string, maxLines int) []string {
 }
 
 func hasCodexWaitingPrompt(lines []string) bool {
-	hasChoice := false
 	hasFooter := false
 	hasPromptHeading := false
 
@@ -594,15 +592,12 @@ func hasCodexWaitingPrompt(lines []string) bool {
 		if codexConfirmLineRe.MatchString(line) || codexSubmitLineRe.MatchString(line) {
 			hasFooter = true
 		}
-		if codexChoiceLineRe.MatchString(line) {
-			hasChoice = true
-		}
 	}
 
-	return hasPromptHeading || hasFooter || (hasChoice && hasFooter)
+	return hasPromptHeading || hasFooter
 }
 
-// isClaudeWaiting detects Claude Code's specific input prompt patterns.
+// hasClaudeWaitingPrompt detects Claude Code's specific input prompt patterns.
 // These appear at the bottom of the pane when Claude needs user input.
 func hasClaudeWaitingPrompt(lines []string) bool {
 	for _, line := range lines {

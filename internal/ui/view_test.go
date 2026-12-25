@@ -40,7 +40,7 @@ func demoEntries() []entry {
 	return []entry{
 		{wt: worktree.Worktree{Path: "/tmp/project", Branch: "main", IsMain: true}, agent: agent.NewWithState(agent.StatusIdle, "")},
 		{wt: worktree.Worktree{Path: "/tmp/feat-retry", Branch: "feat/retry-backoff", BaseBranch: "main"},
-			agent: agent.NewWithState(agent.StatusWaiting, previewSnapshot), unread: true},
+			agent: agent.NewWithState(agent.StatusWaiting, previewSnapshot)},
 		{wt: worktree.Worktree{Path: "/tmp/fix-login", Branch: "fix/login-timeout", BaseBranch: "main"},
 			agent: agent.NewWithState(agent.StatusRunning, "✶ Thinking…")},
 		{wt: worktree.Worktree{Path: "/tmp/feat-dark", Branch: "feat/a-very-long-branch-name-for-dark-mode-support", BaseBranch: "main"},

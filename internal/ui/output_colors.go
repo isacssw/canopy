@@ -9,11 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-type semanticColor struct {
-	name  string
-	value ansi.RGBColor
-}
-
 // themeRemapper maps the colours in agent output to a theme.
 type themeRemapper struct {
 	theme  Theme
@@ -170,22 +165,22 @@ func nearestSemanticColor(c color.Color, theme Theme) ansi.RGBColor {
 		return neutral
 	}
 
-	candidates := []semanticColor{
-		{name: "text", value: themeColorToRGB(theme.Fg)},
-		{name: "muted", value: themeColorToRGB(theme.Muted)},
-		{name: "accent", value: themeColorToRGB(theme.Accent)},
-		{name: "green", value: themeColorToRGB(theme.Success)},
-		{name: "yellow", value: themeColorToRGB(theme.Warn)},
-		{name: "red", value: themeColorToRGB(theme.Error)},
-		{name: "blue", value: themeColorToRGB(theme.Info)},
+	candidates := []ansi.RGBColor{
+		themeColorToRGB(theme.Fg),
+		themeColorToRGB(theme.Muted),
+		themeColorToRGB(theme.Accent),
+		themeColorToRGB(theme.Success),
+		themeColorToRGB(theme.Warn),
+		themeColorToRGB(theme.Error),
+		themeColorToRGB(theme.Info),
 	}
 
-	best := candidates[0].value
+	best := candidates[0]
 	bestDist := colorDistance(target, best)
 	for _, candidate := range candidates[1:] {
-		if dist := colorDistance(target, candidate.value); dist < bestDist {
+		if dist := colorDistance(target, candidate); dist < bestDist {
 			bestDist = dist
-			best = candidate.value
+			best = candidate
 		}
 	}
 	return best

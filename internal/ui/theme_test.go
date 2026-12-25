@@ -79,16 +79,6 @@ func TestLookupThemeAcceptsAliasesAndCase(t *testing.T) {
 	}
 }
 
-func TestNextThemeNameWraps(t *testing.T) {
-	names := ThemeNames()
-	if got := nextThemeName(names[len(names)-1], 1); got != names[0] {
-		t.Fatalf("nextThemeName(last) = %q, want %q", got, names[0])
-	}
-	if got := nextThemeName(names[0], -1); got != names[len(names)-1] {
-		t.Fatalf("nextThemeName(first, -1) = %q, want %q", got, names[len(names)-1])
-	}
-}
-
 func TestSwitchingThemeAtRuntimeSavesIt(t *testing.T) {
 	var saved string
 	orig := saveTheme

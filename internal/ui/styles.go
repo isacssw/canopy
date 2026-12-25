@@ -25,17 +25,12 @@ type styles struct {
 	title                     lipgloss.Style // panel titles
 	brand                     lipgloss.Style // "canopy" in the header
 
-	border      lipgloss.Color
-	borderFocus lipgloss.Color
-
-	selRow   lipgloss.Style // selected row background
-	selRail  lipgloss.Style // ▌ marker left of the selected row
-	selFg    lipgloss.Style
-	selMuted lipgloss.Style
+	selRow  lipgloss.Style // selected row background
+	selRail lipgloss.Style // ▌ marker left of the selected row
+	selFg   lipgloss.Style
 
 	keyCap   lipgloss.Style // key in the footer and guide
 	keyDesc  lipgloss.Style
-	footer   lipgloss.Style
 	card     lipgloss.Style // overlays
 	cardHead lipgloss.Style
 
@@ -45,22 +40,18 @@ type styles struct {
 func newStyles(t Theme) styles {
 	plain := noColorRequested()
 	s := styles{
-		plain:       plain,
-		fg:          lipgloss.NewStyle().Foreground(t.Fg),
-		muted:       lipgloss.NewStyle().Foreground(t.Muted),
-		subtle:      lipgloss.NewStyle().Foreground(t.Subtle),
-		accent:      lipgloss.NewStyle().Foreground(t.Accent),
-		title:       lipgloss.NewStyle().Foreground(t.Fg).Bold(true),
-		brand:       lipgloss.NewStyle().Foreground(t.Accent).Bold(true),
-		border:      t.Border,
-		borderFocus: t.Accent,
-		selRow:      lipgloss.NewStyle().Background(t.SelBg),
-		selRail:     lipgloss.NewStyle().Foreground(t.Accent).Background(t.SelBg).Bold(true),
-		selFg:       lipgloss.NewStyle().Foreground(t.Fg).Background(t.SelBg).Bold(true),
-		selMuted:    lipgloss.NewStyle().Foreground(t.Muted).Background(t.SelBg),
-		keyCap:      lipgloss.NewStyle().Foreground(t.Fg).Bold(true),
-		keyDesc:     lipgloss.NewStyle().Foreground(t.Muted),
-		footer:      lipgloss.NewStyle().Foreground(t.Muted),
+		plain:   plain,
+		fg:      lipgloss.NewStyle().Foreground(t.Fg),
+		muted:   lipgloss.NewStyle().Foreground(t.Muted),
+		subtle:  lipgloss.NewStyle().Foreground(t.Subtle),
+		accent:  lipgloss.NewStyle().Foreground(t.Accent),
+		title:   lipgloss.NewStyle().Foreground(t.Fg).Bold(true),
+		brand:   lipgloss.NewStyle().Foreground(t.Accent).Bold(true),
+		selRow:  lipgloss.NewStyle().Background(t.SelBg),
+		selRail: lipgloss.NewStyle().Foreground(t.Accent).Background(t.SelBg).Bold(true),
+		selFg:   lipgloss.NewStyle().Foreground(t.Fg).Background(t.SelBg).Bold(true),
+		keyCap:  lipgloss.NewStyle().Foreground(t.Fg).Bold(true),
+		keyDesc: lipgloss.NewStyle().Foreground(t.Muted),
 		card: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(t.Accent).
@@ -75,7 +66,6 @@ func newStyles(t Theme) styles {
 		s.selRow = lipgloss.NewStyle().Reverse(true)
 		s.selRail = lipgloss.NewStyle().Reverse(true).Bold(true)
 		s.selFg = lipgloss.NewStyle().Reverse(true).Bold(true)
-		s.selMuted = lipgloss.NewStyle().Reverse(true)
 		s.card = s.card.Border(lipgloss.DoubleBorder())
 		s.cardHead = s.cardHead.Underline(true)
 	}
@@ -126,8 +116,8 @@ func (s styles) stateStyle(st agent.Status, selected bool) lipgloss.Style {
 	return out
 }
 
-// stateIcon is the glyph for a state. Each state also always shows its word,
-// so the signal never depends on colour or on telling glyphs apart.
+// stateIcon is the glyph for a state. Every state has its own shape, so the
+// signal never depends on colour.
 func stateIcon(st agent.Status) string {
 	switch st {
 	case agent.StatusRunning:

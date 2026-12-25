@@ -35,7 +35,6 @@ type pendingDeleteState struct {
 type entry struct {
 	wt         worktree.Worktree
 	agent      *agent.Agent
-	unread     bool
 	prevStatus agent.Status
 }
 
@@ -71,7 +70,7 @@ type diffReadyMsg struct {
 	branch   string
 	keepFile string // re-select this file after a reload
 }
-type killDoneMsg struct{ wtPath string }
+type killDoneMsg struct{}
 type editorDoneMsg struct {
 	name string
 	err  error
@@ -95,7 +94,6 @@ type toast struct {
 	kind toastKind
 	text string
 	id   int
-	path string // worktree the message is about; selecting it clears the message
 }
 
 // ── Model ────────────────────────────────────────────────────────────────────
@@ -347,11 +345,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			e := &m.entries[idx]
 			newStatus := e.agent.Status()
 			if e.prevStatus != agent.StatusWaiting && newStatus == agent.StatusWaiting {
-				if idx != m.cursor {
-					e.unread = true
-					// The row's ▲ is the signal, and the header's "▲ n  w" when the
-					// row is out of view; no extra message.
-				}
+				// The row's ▲ is the signal, and the header's "▲ n  w" when the
+				// row is out of view; no extra message.
 				fmt.Fprint(os.Stderr, "\a") // bell — stderr safe; Bubbletea owns stdout
 			}
 			e.prevStatus = newStatus
@@ -786,10 +781,6 @@ func (m *Model) selectIndex(i int) {
 	}
 	changed := i != m.cursor
 	m.cursor = i
-	m.entries[i].unread = false
-	if m.toast.path != "" && m.toast.path == m.entries[i].wt.Path {
-		m.toast = toast{}
-	}
 	if changed {
 		m.syncOutputViewport()
 		m.outputVP.GotoBottom()

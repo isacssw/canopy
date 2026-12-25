@@ -39,12 +39,11 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 	// Snapshot state on the UI goroutine; the command runs elsewhere.
 	type entryState struct {
 		agent      *agent.Agent
-		unread     bool
 		prevStatus agent.Status
 	}
 	stateMap := map[string]entryState{}
 	for _, e := range m.entries {
-		stateMap[e.wt.Path] = entryState{e.agent, e.unread, e.prevStatus}
+		stateMap[e.wt.Path] = entryState{e.agent, e.prevStatus}
 	}
 	cfg := m.cfg
 	return func() tea.Msg {
@@ -61,7 +60,7 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 				a.SetIdleTimeout(cfg.IdleTimeoutSecs)
 				st = entryState{agent: a, prevStatus: a.Status()}
 			}
-			entries = append(entries, entry{wt: wt, agent: st.agent, unread: st.unread, prevStatus: st.prevStatus})
+			entries = append(entries, entry{wt: wt, agent: st.agent, prevStatus: st.prevStatus})
 		}
 		return worktreesRefreshedMsg{entries: entries, done: done, selPath: selPath}
 	}
@@ -94,10 +93,10 @@ func (m *Model) killAgent() tea.Cmd {
 	if e == nil {
 		return nil
 	}
-	ag, wtPath := e.agent, e.wt.Path
+	ag := e.agent
 	return tea.Batch(m.startBusy("stopping agent"), func() tea.Msg {
 		ag.Kill()
-		return killDoneMsg{wtPath: wtPath}
+		return killDoneMsg{}
 	})
 }
 

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -113,28 +112,4 @@ func LookupTheme(name string) (Theme, bool) {
 func ThemeByName(name string) Theme {
 	t, _ := LookupTheme(name)
 	return t
-}
-
-// nextThemeName returns the theme after current in picker order, wrapping.
-func nextThemeName(current string, step int) string {
-	names := ThemeNames()
-	cur := ThemeByName(current).Name
-	for idx, n := range names {
-		if n == cur {
-			return names[((idx+step)%len(names)+len(names))%len(names)]
-		}
-	}
-	return names[0]
-}
-
-// ThemeAliasNames lists accepted legacy names, sorted, for docs and errors.
-func ThemeAliasNames() []string {
-	var out []string
-	for k := range themeAliases {
-		if k != "" {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
