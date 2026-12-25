@@ -31,9 +31,10 @@ func TestAdaptiveMapsExtendedColours(t *testing.T) {
 		"\x1b[m":                    "\x1b[0m",
 		"\x1b[38;5;0mx\x1b[0m\ny z": "\x1b[" + text + "mx\x1b[0m\ny z",
 	}
+	r := newThemeRemapper(ThemeByName("canopy"))
 	for in, want := range cases {
-		if got := remapANSIForTheme(in, ThemeByName("canopy")); got != want {
-			t.Errorf("remapANSIForTheme(%q) = %q, want %q", in, got, want)
+		if got := r.line(in); got != want {
+			t.Errorf("line(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

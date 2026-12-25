@@ -110,13 +110,19 @@ type Model struct {
 
 	keys keyMap
 
-	outputVP viewport.Model
+	// The selected agent's output. outputVP only does the scrolling: it holds one
+	// empty line per output line, and visibleOutput draws the lines in view.
+	outputVP    viewport.Model
+	outputSnap  string   // the snapshot outputLines came from
+	outputLines []string // cleaned, not yet coloured or cut to the pane
+	outputExit  string   // "exit 1" under the output of a crashed agent, or ""
 
 	// Diff view state
 	diffFiles  []worktree.DiffFile
 	diffCursor int
 	diffBranch string
-	diffFileVP viewport.Model
+	diffFileVP viewport.Model // scrolls diffLines, like outputVP
+	diffLines  []string       // the selected file's patch, not yet coloured
 
 	worktreeScroll int // first visible entry index in worktree panel
 
@@ -156,6 +162,9 @@ type Model struct {
 	outputColors    outputColorMode
 	outputColorsSet bool // the config chose output_colors explicitly
 	st              styles
+	painter         *painter          // for theme; nil until first used
+	remapper        *themeRemapper    // for theme; nil until first used
+	rows            map[rowKey]string // drawn worktree rows, for theme
 	reduceMotion    bool
 	pendingDelete   *pendingDeleteState
 }
@@ -226,6 +235,7 @@ func (m *Model) SetProgram(p *tea.Program) { m.program = p }
 func (m *Model) applyTheme(t Theme) {
 	m.theme = t
 	m.st = newStyles(t)
+	m.painter, m.remapper, m.rows = nil, nil, map[rowKey]string{}
 	if !m.outputColorsSet {
 		m.outputColors = resolveOutputColorMode(m.cfg, t)
 	}
@@ -236,10 +246,6 @@ func (m *Model) applyTheme(t Theme) {
 	m.paletteInput.PlaceholderStyle = m.st.muted
 	m.paletteInput.Cursor.Style = m.st.accent
 	m.spinner.Style = m.st.accent
-	m.syncOutputViewport()
-	if m.mode == modeDiff || m.paletteFrom == modeDiff {
-		m.syncDiffViewport() // the patch is pre-coloured; recolour it too
-	}
 }
 
 // setTheme applies the named theme and, when save is true, stores it in the config.
@@ -820,14 +826,19 @@ var menuRe = regexp.MustCompile(`^\s*[❯›>]?\s*([1-9])[.)]\s`)
 // output offers (0 when it isn't a menu).
 func menuOptions(snapshot string) int {
 	snap, _ := cleanSnapshot(snapshot)
-	lines := strings.Split(ansi.Strip(snap), "\n")
 	n := 0
-	for i := len(lines) - 1; i >= 0 && i >= len(lines)-12; i-- {
-		if mm := menuRe.FindStringSubmatch(lines[i]); mm != nil {
+	for range 12 {
+		i := strings.LastIndexByte(snap, '\n')
+		line := ansi.Strip(snap[i+1:])
+		if mm := menuRe.FindStringSubmatch(line); mm != nil {
 			n = max(n, int(mm[1][0]-'0'))
-		} else if strings.TrimSpace(lines[i]) == "" && n > 0 {
+		} else if strings.TrimSpace(line) == "" && n > 0 {
 			break
 		}
+		if i < 0 {
+			break
+		}
+		snap = snap[:i]
 	}
 	return n
 }
@@ -947,8 +958,8 @@ func (m *Model) syncDiffViewport() {
 	}
 	m.diffFileVP = viewport.New(max(1, l.patchContentW), max(1, l.patchBodyH))
 
+	m.diffLines = nil
 	if len(m.diffFiles) == 0 {
-		m.diffFileVP.SetContent("")
 		return
 	}
 	if m.diffCursor >= len(m.diffFiles) {
@@ -956,38 +967,110 @@ func (m *Model) syncDiffViewport() {
 	}
 
 	f := m.diffFiles[m.diffCursor]
-	var content string
-	switch {
-	case f.IsBinary && f.Patch == "":
-		content = m.st.muted.Render("Binary file changed")
-	case f.Patch == "":
-		content = m.st.muted.Render("(no diff content)")
-	default:
-		content = colorDiff(stripDiffHeader(f.Patch), m.theme)
+	if f.Patch != "" {
+		m.diffLines = strings.Split(stripDiffHeader(f.Patch), "\n")
 	}
-	m.diffFileVP.SetContent(truncateLines(content, m.diffFileVP.Width))
+	m.diffFileVP.SetContent(emptyLines(len(m.diffLines)))
 	if keepOffset > 0 {
 		m.diffFileVP.SetYOffset(keepOffset)
 	}
 }
 
+// emptyLines is viewport content of n empty lines, for scrolling only.
+func emptyLines(n int) string { return strings.Repeat("\n", max(0, n-1)) }
+
+// visibleDiff draws the lines of the patch that are in view.
+func (m *Model) visibleDiff() []string {
+	if len(m.diffLines) == 0 {
+		if m.diffFiles[m.diffCursor].IsBinary {
+			return []string{m.st.muted.Render("Binary file changed")}
+		}
+		return []string{m.st.muted.Render("(no diff content)")}
+	}
+	top := m.diffFileVP.YOffset
+	end := min(len(m.diffLines), top+m.diffFileVP.Height)
+	out := make([]string, 0, end-top)
+	for _, l := range m.diffLines[top:end] {
+		out = append(out, cutLine(colorDiffLine(l, m.theme), m.diffFileVP.Width))
+	}
+	return out
+}
+
 func (m *Model) syncOutputViewport() {
-	e := m.selected()
-	if e == nil {
-		m.outputVP.SetContent("")
-		return
+	snap, status := "", agent.StatusIdle
+	if e := m.selected(); e != nil {
+		snap, status = e.agent.Snapshot(), e.agent.Status()
 	}
-	snap := e.agent.Snapshot()
-	follow := m.outputVP.AtBottom() || m.outputVP.TotalLineCount() == 0
-	content := m.renderSnapshot(snap)
+	follow := m.outputVP.AtBottom()
+	if snap != m.outputSnap {
+		clean, _ := cleanSnapshot(snap)
+		m.outputSnap, m.outputLines = snap, nil
+		if clean != "" {
+			m.outputLines = strings.Split(clean, "\n")
+		}
+	}
 	// An agent that crashed ends with how it exited, like a terminal would show.
-	if _, exit := cleanSnapshot(snap); content != "" && e.agent.Status() == agent.StatusError && exitLabel(exit) != "" {
-		content += "\n\n" + m.st.muted.Render(exitLabel(exit))
+	m.outputExit = ""
+	n := len(m.outputLines)
+	if n > 0 && status == agent.StatusError {
+		_, exit := cleanSnapshot(snap)
+		if m.outputExit = exitLabel(exit); m.outputExit != "" {
+			n += 2 // a blank line, then the label
+		}
 	}
-	m.outputVP.SetContent(truncateLines(content, m.outputVP.Width))
+	m.outputVP.SetContent(emptyLines(n))
 	if follow {
 		m.outputVP.GotoBottom()
 	}
+}
+
+// visibleOutput draws the lines of the selected agent's output that are in view.
+func (m *Model) visibleOutput() []string {
+	top := m.outputVP.YOffset
+	end := top + m.outputVP.Height
+	out := m.renderOutput(m.outputLines, min(top, len(m.outputLines)), min(end, len(m.outputLines)), m.outputVP.Width)
+	if last := len(m.outputLines) + 1; m.outputExit != "" && last < end {
+		for len(out) < last-top {
+			out = append(out, "")
+		}
+		out = append(out, m.st.muted.Render(m.outputExit))
+	}
+	return out
+}
+
+// renderOutput colours lines[from:to] for the theme and cuts them to w cells.
+// Each line stands alone: a style still open from the line above is set again.
+func (m *Model) renderOutput(lines []string, from, to, w int) []string {
+	// Only what follows the last full reset can still be open at from.
+	var open pen
+	start := from
+	for start > 0 {
+		start--
+		if strings.Contains(lines[start], "\x1b[0m") {
+			break
+		}
+	}
+	for _, l := range lines[start:from] {
+		open.write(l)
+	}
+
+	out := make([]string, 0, to-from)
+	for _, l := range lines[from:to] {
+		styled := open.sequence() + l
+		open.write(l)
+		styled = strings.ReplaceAll(styled, "\t", "    ")
+		switch m.outputColors {
+		case outputColorModePlain:
+			styled = m.st.fg.Render(ansi.Strip(styled))
+		case outputColorModeAdaptive:
+			if m.remapper == nil {
+				m.remapper = newThemeRemapper(m.theme)
+			}
+			styled = m.remapper.line(styled)
+		}
+		out = append(out, cutLine(styled, w))
+	}
+	return out
 }
 
 func resolveOutputColorMode(cfg *config.Config, t Theme) outputColorMode {
@@ -1019,33 +1102,28 @@ var paneDeadRe = regexp.MustCompile(`^Pane is dead \(([^,)]*)`)
 // cleanSnapshot drops tmux's "Pane is dead" line and the blank pane rows above
 // it, and returns how the process ended ("status 1", "signal 9") if it did.
 func cleanSnapshot(snapshot string) (string, string) {
-	lines := strings.Split(snapshot, "\n")
 	exit := ""
-	for i := len(lines) - 1; i >= 0 && i >= len(lines)-3; i-- {
-		if mm := paneDeadRe.FindStringSubmatch(ansi.Strip(lines[i])); mm != nil {
+	rest := snapshot
+	for range 3 {
+		i := strings.LastIndexByte(rest, '\n')
+		if mm := paneDeadRe.FindStringSubmatch(ansi.Strip(rest[i+1:])); mm != nil {
 			exit = strings.TrimSpace(mm[1])
-			lines = lines[:i]
+			snapshot = rest[:max(i, 0)]
 			break
 		}
+		if i < 0 {
+			break
+		}
+		rest = rest[:i]
 	}
-	for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) == "" {
-		lines = lines[:len(lines)-1]
+	for snapshot != "" {
+		i := strings.LastIndexByte(snapshot, '\n')
+		if strings.TrimSpace(ansi.Strip(snapshot[i+1:])) != "" {
+			break
+		}
+		snapshot = snapshot[:max(i, 0)]
 	}
-	return strings.Join(lines, "\n"), exit
-}
-
-func (m *Model) renderSnapshot(snapshot string) string {
-	snapshot, _ = cleanSnapshot(snapshot)
-	if snapshot == "" {
-		return ""
-	}
-	switch m.outputColors {
-	case outputColorModePlain:
-		return m.st.fg.Render(ansi.Strip(snapshot))
-	case outputColorModeAdaptive:
-		return remapANSIForTheme(snapshot, m.theme)
-	}
-	return snapshot
+	return snapshot, exit
 }
 
 func (m *Model) bindAgentOnChange(wtPath string, ag *agent.Agent) {

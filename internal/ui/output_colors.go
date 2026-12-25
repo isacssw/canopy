@@ -14,10 +14,18 @@ type semanticColor struct {
 	value ansi.RGBColor
 }
 
-func remapANSIForTheme(input string, theme Theme) string {
-	var out strings.Builder
-	parser := ansi.NewParser()
-	parser.SetHandler(ansi.Handler{
+// themeRemapper maps the colours in agent output to a theme.
+type themeRemapper struct {
+	theme  Theme
+	seqs   sgrCache
+	parser *ansi.Parser // writes to out
+	out    strings.Builder
+}
+
+func newThemeRemapper(theme Theme) *themeRemapper {
+	r := &themeRemapper{theme: theme, seqs: sgrCache{}, parser: ansi.NewParser()}
+	out := &r.out
+	r.parser.SetHandler(ansi.Handler{
 		Print: func(r rune) {
 			out.WriteRune(r)
 		},
@@ -29,13 +37,13 @@ func remapANSIForTheme(input string, theme Theme) string {
 				out.WriteString(remapSGR(params, theme))
 				return
 			}
-			writeCSI(&out, cmd, params)
+			writeCSI(out, cmd, params)
 		},
 		HandleEsc: func(cmd ansi.Cmd) {
-			writeESC(&out, cmd)
+			writeESC(out, cmd)
 		},
 		HandleDcs: func(cmd ansi.Cmd, params ansi.Params, data []byte) {
-			writeDCS(&out, cmd, params, data)
+			writeDCS(out, cmd, params, data)
 		},
 		HandleOsc: func(cmd int, data []byte) {
 			out.WriteString("\x1b]")
@@ -47,17 +55,44 @@ func remapANSIForTheme(input string, theme Theme) string {
 			out.WriteString("\x1b\\")
 		},
 		HandlePm: func(data []byte) {
-			writeStringSeq(&out, "\x1b^", data)
+			writeStringSeq(out, "\x1b^", data)
 		},
 		HandleApc: func(data []byte) {
-			writeStringSeq(&out, "\x1b_", data)
+			writeStringSeq(out, "\x1b_", data)
 		},
 		HandleSos: func(data []byte) {
-			writeStringSeq(&out, "\x1bX", data)
+			writeStringSeq(out, "\x1bX", data)
 		},
 	})
-	parser.Parse([]byte(input))
-	return out.String()
+	return r
+}
+
+// line maps one line of output. Text and SGR sequences are nearly all of it, so
+// only a line with anything else goes through the ANSI parser.
+func (r *themeRemapper) line(s string) string {
+	var out strings.Builder
+	out.Grow(len(s) * 2)
+	for rest := s; ; {
+		i := strings.IndexByte(rest, '\x1b')
+		if i < 0 {
+			out.WriteString(rest)
+			return out.String()
+		}
+		n := sgrLen(rest[i:])
+		if n == 0 {
+			return r.parse(s)
+		}
+		out.WriteString(rest[:i])
+		out.WriteString(r.seqs.get(rest[i:i+n], r.parse))
+		rest = rest[i+n:]
+	}
+}
+
+func (r *themeRemapper) parse(s string) string {
+	r.out.Reset()
+	r.parser.Reset()
+	r.parser.Parse([]byte(s))
+	return r.out.String()
 }
 
 func remapSGR(params ansi.Params, theme Theme) string {

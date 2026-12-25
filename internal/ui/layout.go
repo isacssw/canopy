@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -52,7 +51,7 @@ func (m *Model) layout() layout {
 	// between 24 and 36 cells.
 	longest := 0
 	for _, e := range m.entries {
-		longest = max(longest, ansi.StringWidth(branchLabel(e.wt)))
+		longest = max(longest, cells(branchLabel(e.wt)))
 	}
 	w := min(max(longest+9, 24), 36) // room for a delete countdown too
 	if m.cfg != nil && m.cfg.LeftPanelWidth >= 20 {
@@ -87,19 +86,14 @@ func (m *Model) diffLayout() diffGeometry {
 }
 
 // pane lays lines out in a w×h block with no border: a blank row, an optional
-// title row (left and right parts; the caller includes the title's indent) and
-// a blank row under it, then the body inset by pad.
-func (m *Model) pane(title, right string, body []string, w, h, pad int) string {
+// title row (the caller includes the title's indent) and a blank row under it,
+// then the body inset by pad. It returns the h rows.
+func (m *Model) pane(title string, body []string, w, h, pad int) []string {
 	blank := strings.Repeat(" ", w)
 	out := make([]string, 0, h)
 	out = append(out, blank)
-	if title != "" || right != "" {
-		gap := w - ansi.StringWidth(title) - ansi.StringWidth(right) - 2
-		if gap < 1 {
-			right = ""
-			gap = 1
-		}
-		out = append(out, fitLine(title+strings.Repeat(" ", gap)+right, w), blank)
+	if title != "" {
+		out = append(out, fitLine(title, w), blank)
 	}
 	padS := strings.Repeat(" ", pad)
 	for _, l := range body {
@@ -109,22 +103,9 @@ func (m *Model) pane(title, right string, body []string, w, h, pad int) string {
 		out = append(out, fitLine(padS+l, w))
 	}
 	for len(out) < h {
-		out = append(out, strings.Repeat(" ", w))
+		out = append(out, blank)
 	}
-	return strings.Join(out, "\n")
-}
-
-// divider is the one-column rule between panes, starting under the blank row.
-func (m *Model) divider(h int) string {
-	d := m.st.subtle.Render("│")
-	rows := make([]string, h)
-	for i := range rows {
-		rows[i] = d
-	}
-	if h > 0 {
-		rows[0] = " "
-	}
-	return strings.Join(rows, "\n")
+	return out
 }
 
 // fitLine truncates s to exactly w cells (with … when cut) and pads it with
@@ -133,14 +114,28 @@ func fitLine(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	if ansi.StringWidth(s) > w {
+	n := cells(s)
+	if n > w {
 		s = ansi.Truncate(s, w, "…")
+		n = cells(s)
 	}
 	if strings.Contains(s, "\x1b") {
 		s += "\x1b[0m"
 	}
-	if n := ansi.StringWidth(s); n < w {
+	if n < w {
 		s += strings.Repeat(" ", w-n)
+	}
+	return s
+}
+
+// cutLine truncates s to at most w cells, closing any open style so nothing
+// bleeds past its end.
+func cutLine(s string, w int) string {
+	if w > 0 && cells(s) > w {
+		s = ansi.Truncate(s, w, "…")
+	}
+	if strings.Contains(s, "\x1b") {
+		s += "\x1b[0m"
 	}
 	return s
 }
@@ -157,20 +152,6 @@ func fitBlock(s string, w, h int) string {
 		out[i] = fitLine(l, w)
 	}
 	return strings.Join(out, "\n")
-}
-
-// truncateLines cuts every line of s to w cells so viewports never wrap.
-func truncateLines(s string, w int) string {
-	if w <= 0 {
-		return s
-	}
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		if ansi.StringWidth(l) > w {
-			lines[i] = ansi.Truncate(l, w, "…") + "\x1b[0m"
-		}
-	}
-	return strings.Join(lines, "\n")
 }
 
 // dim renders a view as a faded backdrop for an overlay.
@@ -224,27 +205,6 @@ func centerOverlay(base, card string, w, h int, upper bool) string {
 	}
 	return overlay(base, card, left, top)
 }
-
-// paintTheme fills the theme's background and default text colour behind the
-// whole frame, so a theme looks the same on any terminal background (a light
-// theme on a dark terminal stays readable). Every reset in the frame
-// re-applies them. It does nothing when colour is off.
-func paintTheme(frame string, t Theme) string {
-	bg := sgrPrefix(lipgloss.NewStyle().Background(t.Bg))
-	fg := sgrPrefix(lipgloss.NewStyle().Foreground(t.Fg))
-	if bg == "" {
-		return frame
-	}
-	lines := strings.Split(frame, "\n")
-	for i, l := range lines {
-		lines[i] = bg + fg + sgrRe.ReplaceAllStringFunc(l, func(seq string) string {
-			return seq + restoreAfter(seq, bg, fg)
-		}) + "\x1b[0m"
-	}
-	return strings.Join(lines, "\n")
-}
-
-var sgrRe = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
 
 // restoreAfter returns what to re-apply after an SGR sequence so the theme's
 // colours come back: both after a full reset, the background after 49 and the

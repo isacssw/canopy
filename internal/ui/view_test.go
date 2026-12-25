@@ -349,11 +349,7 @@ func TestThemeChangeRecoloursOpenDiff(t *testing.T) {
 	}}})
 	m.handleKey(keyMsg("t"))
 	m.handleKey(keyMsg("j")) // preview canopy-light
-	if m.diffFileVP.View() == "" || !strings.Contains(colorDiff("+b", m.theme), "") {
-		t.Fatal("diff should stay rendered")
-	}
-	want := colorDiff("@@ -1 +1 @@\n-a\n+b", m.theme)
-	if !strings.Contains(m.diffFileVP.View(), strings.Split(want, "\n")[2]) {
+	if !strings.Contains(strings.Join(m.visibleDiff(), "\n"), colorDiffLine("+b", m.theme)) {
 		t.Fatalf("diff patch kept the previous theme's colours")
 	}
 }
