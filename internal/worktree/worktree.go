@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type Worktree struct {
@@ -23,6 +24,22 @@ func List(repoRoot string) ([]Worktree, error) {
 		return nil, fmt.Errorf("git worktree list: %w", err)
 	}
 	return parse(string(out), repoRoot), nil
+}
+
+// Each calls f for every worktree, up to 8 at a time, and waits for all of them.
+// Looking up a worktree's agent runs a tmux process, so one by one adds up.
+func Each(wts []Worktree, f func(i int, wt Worktree)) {
+	slots := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, wt := range wts {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			f(i, wt)
+		}()
+	}
+	wg.Wait()
 }
 
 func parse(raw, repoRoot string) []Worktree {

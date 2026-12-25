@@ -223,7 +223,9 @@ func (p pane) status(flavor agentFlavor) Status {
 	if p.dead {
 		return detectStatus("", true, p.exitStatus, flavor)
 	}
-	return detectStatus(ansi.Strip(p.snapshot), false, 0, flavor)
+	// Prompts are at the end; stripping the whole scrollback on every poll is waste.
+	tail := strings.Join(snapshotTail(p.snapshot, 12), "\n")
+	return detectStatus(ansi.Strip(tail), false, 0, flavor)
 }
 
 // Reconnect checks whether a tmux session for this worktree already exists
@@ -247,6 +249,8 @@ func (a *Agent) Reconnect(workdir, branch, repoRoot, tmuxPrefix string) bool {
 	a.sessionName = name
 	a.status = initialStatus
 	a.flavor = p.flavor
+	a.snapshot = p.snapshot // on screen now, not after the first poll
+	a.lastSnapshotChange = time.Now()
 	a.stopPoll = make(chan struct{})
 	a.pendingStatus = StatusIdle
 	a.pendingStatusCount = 0
@@ -261,11 +265,6 @@ func (a *Agent) Reconnect(workdir, branch, repoRoot, tmuxPrefix string) bool {
 
 	if initialStatus == StatusRunning {
 		go a.pollLoop(stop)
-	} else {
-		// The agent already exited: show its last output instead of an empty pane.
-		a.mu.Lock()
-		a.snapshot = p.snapshot
-		a.mu.Unlock()
 	}
 	return true
 }

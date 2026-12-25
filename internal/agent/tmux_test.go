@@ -118,3 +118,17 @@ func TestAgentIsDoneWhenItsSessionDisappears(t *testing.T) {
 		t.Fatalf("after its session closed: %v %q, want done with its last output", a.Status(), a.Snapshot())
 	}
 }
+
+func TestReconnectShowsOutputRightAway(t *testing.T) {
+	t.Setenv("TMUX_PANE", "")
+	name := SessionNameFor("/tmp/project", "feat/example", "")
+	fakeTmux(t, map[string]string{name: "0,,claude\nworking\n"})
+	a := New()
+	if !a.Reconnect("/tmp/example", "feat/example", "/tmp/project", "") {
+		t.Fatal("Reconnect() = false, want the running session")
+	}
+	defer a.stopPolling()
+	if a.Status() != StatusRunning || a.Snapshot() != "working" {
+		t.Fatalf("after Reconnect: %v %q, want running with its output", a.Status(), a.Snapshot())
+	}
+}

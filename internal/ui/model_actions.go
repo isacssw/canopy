@@ -51,8 +51,8 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 		if err != nil {
 			return errMsg{err}
 		}
-		entries := make([]entry, 0, len(wts))
-		for _, wt := range wts {
+		entries := make([]entry, len(wts))
+		worktree.Each(wts, func(i int, wt worktree.Worktree) {
 			st, ok := stateMap[wt.Path]
 			if !ok {
 				a := agent.New()
@@ -60,8 +60,8 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 				a.SetIdleTimeout(cfg.IdleTimeoutSecs)
 				st = entryState{agent: a, prevStatus: a.Status()}
 			}
-			entries = append(entries, entry{wt: wt, agent: st.agent, prevStatus: st.prevStatus})
-		}
+			entries[i] = entry{wt: wt, agent: st.agent, prevStatus: st.prevStatus}
+		})
 		return worktreesRefreshedMsg{entries: entries, done: done, selPath: selPath}
 	}
 }

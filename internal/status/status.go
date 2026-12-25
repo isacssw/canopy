@@ -52,14 +52,14 @@ func Run(w io.Writer, cfg *config.Config) error {
 
 	out := StatusOutput{
 		RepoRoot:  cfg.RepoRoot,
-		Worktrees: make([]WorktreeInfo, 0, len(wts)),
+		Worktrees: make([]WorktreeInfo, len(wts)),
 	}
 
-	for _, wt := range wts {
+	worktree.Each(wts, func(i int, wt worktree.Worktree) {
 		sessionName := agent.SessionNameFor(cfg.RepoRoot, wt.Branch, wt.Path)
 		status, active := agent.ProbeSession(sessionName)
 
-		info := WorktreeInfo{
+		out.Worktrees[i] = WorktreeInfo{
 			Path:       wt.Path,
 			Branch:     wt.Branch,
 			IsMain:     wt.IsMain,
@@ -70,10 +70,11 @@ func Run(w io.Writer, cfg *config.Config) error {
 				Active:  active,
 			},
 		}
-		out.Worktrees = append(out.Worktrees, info)
+	})
 
+	for _, info := range out.Worktrees {
 		out.Summary.Total++
-		switch status {
+		switch info.Agent.Status {
 		case "running":
 			out.Summary.Running++
 		case "waiting":
