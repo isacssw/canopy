@@ -10,6 +10,7 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 - Fixed: stopping, restarting or deleting an agent could kill another worktree's agent whose branch name starts with the same text (`feat/login` and `feat/login2`), and a worktree without an agent could show that other agent's output.
 - Fixed: a reply that starts with `-` was dropped, and one that ends with `;` lost it.
 - Fixed: an agent whose tmux session was closed outside Canopy stayed "running" with empty output. It's now done and keeps its last output.
+- Fixed: `d` showed unnamed files, wrong counts or nothing with git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, `color.ui=always` or an external diff tool. It also left out new files with non-ASCII names, and split a file in two when its text contained `diff --git`.
 
 ## 0.8.0 (2026-11-28)
 

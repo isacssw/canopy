@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -105,15 +104,6 @@ func Delete(repoRoot, path, branch string) error {
 	return nil
 }
 
-// Diff returns the git diff for the given worktree path.
-func Diff(path string) (string, error) {
-	out, err := gitOutput(path, "diff", "HEAD")
-	if err != nil {
-		return "", fmt.Errorf("git diff: %w", err)
-	}
-	return string(out), nil
-}
-
 // DiffFile holds per-file diff information.
 type DiffFile struct {
 	Name     string // e.g. "internal/ui/model.go"
@@ -127,106 +117,55 @@ type DiffFile struct {
 
 // DiffResult holds the parsed diff for all changed files.
 type DiffResult struct {
-	Files        []DiffFile
-	TotalAdded   int
-	TotalRemoved int
+	Files []DiffFile
+}
+
+// diffArgs are the git arguments for a worktree's uncommitted changes. The
+// flags pin the format parsePatch reads, whatever the user's git config says
+// (diff.mnemonicPrefix, diff.noprefix, color.ui, diff.external, core.quotePath).
+var diffArgs = []string{
+	"-c", "core.quotePath=false", "diff", "HEAD",
+	"--no-color", "--no-ext-diff", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
 }
 
 // DiffParsed returns structured per-file diff data.
 func DiffParsed(path string) (DiffResult, error) {
-	var result DiffResult
+	// The two git reads don't depend on each other, so they run side by side.
+	untrackedOut := make(chan []byte, 1)
+	go func() {
+		out, _ := gitOutput(path, "ls-files", "-z", "--others", "--exclude-standard")
+		untrackedOut <- out // nil on error: the diff still shows tracked changes
+	}()
 
-	// Get per-file stats
-	numstatOut, err := gitOutput(path, "diff", "HEAD", "--numstat")
+	patch, err := gitOutput(path, diffArgs...)
 	if err != nil {
-		return result, fmt.Errorf("git diff --numstat: %w", err)
+		return DiffResult{}, fmt.Errorf("git diff: %w", err)
 	}
-
-	// Get full patch
-	patchOut, err := gitOutput(path, "diff", "HEAD")
-	if err != nil {
-		return result, fmt.Errorf("git diff: %w", err)
-	}
-
-	// Parse numstat into a map: filename -> (added, removed, isBinary)
-	type stat struct {
-		added, removed int
-		isBinary       bool
-	}
-	stats := map[string]stat{}
-	for _, line := range strings.Split(strings.TrimSpace(string(numstatOut)), "\n") {
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, "\t", 3)
-		if len(parts) < 3 {
-			continue
-		}
-		name := parts[2]
-		// Handle renames: "old => new" or "{old => new}/path"
-		if idx := strings.Index(name, " => "); idx >= 0 {
-			// Use the new name as key
-			name = resolveRenamePath(name)
-		}
-		if parts[0] == "-" && parts[1] == "-" {
-			stats[name] = stat{isBinary: true}
-		} else {
-			a, _ := strconv.Atoi(parts[0])
-			r, _ := strconv.Atoi(parts[1])
-			stats[name] = stat{added: a, removed: r}
-		}
-	}
-
-	// Split patch into per-file chunks
-	fullPatch := string(patchOut)
-	chunks := splitPatchByFile(fullPatch)
-
-	// Build DiffFile entries from patch chunks
-	for _, chunk := range chunks {
-		df := parsePatchChunk(chunk)
-		if s, ok := stats[df.Name]; ok {
-			df.Added = s.added
-			df.Removed = s.removed
-			df.IsBinary = s.isBinary
-		} else if df.OldName != "" {
-			if s, ok := stats[df.OldName]; ok {
-				df.Added = s.added
-				df.Removed = s.removed
-				df.IsBinary = s.isBinary
-			}
-		}
-		result.TotalAdded += df.Added
-		result.TotalRemoved += df.Removed
-		result.Files = append(result.Files, df)
-	}
+	result := DiffResult{Files: parsePatch(string(patch))}
 
 	// Include untracked files
-	untrackedOut, err := gitOutput(path, "ls-files", "--others", "--exclude-standard")
-	if err == nil {
-		for _, name := range strings.Split(strings.TrimSpace(string(untrackedOut)), "\n") {
-			if name == "" {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(path, name))
-			if err != nil {
-				continue
-			}
-			df := DiffFile{Name: name, Status: "?"}
-			if bytes.ContainsRune(data, 0) {
-				df.IsBinary = true
-				df.Patch = fmt.Sprintf("diff --git a/%s b/%s\nnew file\nBinary file %s", name, name, name)
-			} else {
-				content := string(data)
-				lines := strings.Split(content, "\n")
-				if len(lines) > 0 && lines[len(lines)-1] == "" {
-					lines = lines[:len(lines)-1]
-				}
-				df.Added = len(lines)
-				df.Patch = buildNewFilePatch(name, lines)
-			}
-			result.TotalAdded += df.Added
-			result.Files = append(result.Files, df)
+	for _, name := range strings.Split(string(<-untrackedOut), "\x00") {
+		if name == "" {
+			continue
 		}
+		data, err := os.ReadFile(filepath.Join(path, name))
+		if err != nil {
+			continue
+		}
+		df := DiffFile{Name: name, Status: "?"}
+		if bytes.ContainsRune(data, 0) {
+			df.IsBinary = true
+			df.Patch = fmt.Sprintf("diff --git a/%s b/%s\nnew file\nBinary file %s", name, name, name)
+		} else {
+			content := string(data)
+			lines := strings.Split(content, "\n")
+			if len(lines) > 0 && lines[len(lines)-1] == "" {
+				lines = lines[:len(lines)-1]
+			}
+			df.Added = len(lines)
+			df.Patch = buildNewFilePatch(name, lines)
+		}
+		result.Files = append(result.Files, df)
 	}
 
 	return result, nil
@@ -248,37 +187,37 @@ func buildNewFilePatch(name string, lines []string) string {
 	return b.String()
 }
 
-// splitPatchByFile splits a full git diff into per-file chunks.
-func splitPatchByFile(patch string) []string {
-	if patch == "" {
-		return nil
-	}
+// parsePatch splits a full git diff into files. Lines inside a hunk start with
+// a space, +, - or \, so only a real header starts a line with the marker.
+func parsePatch(patch string) []DiffFile {
 	const marker = "diff --git "
-	var chunks []string
-	rest := patch
-	for {
-		idx := strings.Index(rest, marker)
-		if idx < 0 {
-			break
+	var files []DiffFile
+	for strings.HasPrefix(patch, marker) {
+		chunk, rest := patch, ""
+		if next := strings.Index(patch, "\n"+marker); next >= 0 {
+			chunk, rest = patch[:next+1], patch[next+1:]
 		}
-		// Find the next "diff --git" after the current one
-		next := strings.Index(rest[idx+len(marker):], marker)
-		if next < 0 {
-			chunks = append(chunks, rest[idx:])
-			break
-		}
-		chunks = append(chunks, rest[idx:idx+len(marker)+next])
-		rest = rest[idx+len(marker)+next:]
+		files = append(files, parsePatchChunk(chunk))
+		patch = rest
 	}
-	return chunks
+	return files
 }
 
 // parsePatchChunk extracts file metadata from a single diff chunk.
 func parsePatchChunk(chunk string) DiffFile {
 	df := DiffFile{Patch: chunk, Status: "M"}
-	lines := strings.SplitN(chunk, "\n", 20) // only need headers
-
-	for _, line := range lines {
+	inHunk := false
+	for line := range strings.Lines(chunk) {
+		if inHunk {
+			switch line[0] {
+			case '+':
+				df.Added++
+			case '-':
+				df.Removed++
+			}
+			continue
+		}
+		line = strings.TrimSuffix(line, "\n")
 		if strings.HasPrefix(line, "diff --git a/") {
 			parts := strings.SplitN(line, " b/", 2)
 			if len(parts) == 2 {
@@ -296,31 +235,10 @@ func parsePatchChunk(chunk string) DiffFile {
 		} else if strings.HasPrefix(line, "Binary files") {
 			df.IsBinary = true
 		} else if strings.HasPrefix(line, "@@") {
-			break // done with headers
+			inHunk = true
 		}
 	}
 	return df
-}
-
-// resolveRenamePath handles numstat rename formats like "{a => b}/c" or "a => b".
-func resolveRenamePath(name string) string {
-	// Handle brace format: "dir/{old.go => new.go}" or "{old => new}/file.go"
-	if lbrace := strings.Index(name, "{"); lbrace >= 0 {
-		if rbrace := strings.Index(name, "}"); rbrace > lbrace {
-			prefix := name[:lbrace]
-			suffix := name[rbrace+1:]
-			inner := name[lbrace+1 : rbrace]
-			if arrow := strings.Index(inner, " => "); arrow >= 0 {
-				newPart := inner[arrow+4:]
-				return filepath.Clean(prefix + newPart + suffix)
-			}
-		}
-	}
-	// Simple "old => new" format
-	if arrow := strings.Index(name, " => "); arrow >= 0 {
-		return name[arrow+4:]
-	}
-	return name
 }
 
 func gitOutput(dir string, args ...string) ([]byte, error) {
