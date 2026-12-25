@@ -139,7 +139,7 @@ var currentTmuxSocketPath = func() (string, error) {
 
 func buildTmuxAttachCommand(name string) (*exec.Cmd, error) {
 	if os.Getenv("TMUX") == "" {
-		return exec.Command("tmux", "attach-session", "-t", name), nil
+		return exec.Command("tmux", "attach-session", "-t", agent.SessionTarget(name)), nil
 	}
 
 	socket, err := currentTmuxSocketPath()
@@ -147,7 +147,7 @@ func buildTmuxAttachCommand(name string) (*exec.Cmd, error) {
 		return nil, err
 	}
 
-	cmd := exec.Command("tmux", "-S", socket, "attach-session", "-t", name)
+	cmd := exec.Command("tmux", "-S", socket, "attach-session", "-t", agent.SessionTarget(name))
 	env := os.Environ()
 	filtered := env[:0]
 	for _, entry := range env {

@@ -7,6 +7,9 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 ## Unreleased
 
 - Fixed: Canopy could crash on agent output that used colour index 0 or a truecolor value with no red, and showed other 256-colour and truecolor text in the wrong colours. Both now map to the theme (`output_colors: "adaptive"`, the default).
+- Fixed: stopping, restarting or deleting an agent could kill another worktree's agent whose branch name starts with the same text (`feat/login` and `feat/login2`), and a worktree without an agent could show that other agent's output.
+- Fixed: a reply that starts with `-` was dropped, and one that ends with `;` lost it.
+- Fixed: an agent whose tmux session was closed outside Canopy stayed "running" with empty output. It's now done and keeps its last output.
 
 ## 0.8.0 (2026-11-28)
 

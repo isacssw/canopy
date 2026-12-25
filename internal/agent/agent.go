@@ -166,16 +166,65 @@ func (a *Agent) SetOnChange(cb func()) {
 	a.mu.Unlock()
 }
 
-func tmuxRun(args ...string) error {
-	return exec.Command("tmux", args...).Run()
+// Seams for tests: every tmux call in this package goes through these.
+var (
+	tmuxRun            = func(args ...string) error { return exec.Command("tmux", args...).Run() }
+	tmuxOutput         = func(args ...string) ([]byte, error) { return exec.Command("tmux", args...).Output() }
+	tmuxCombinedOutput = func(args ...string) ([]byte, error) { return exec.Command("tmux", args...).CombinedOutput() }
+)
+
+// SessionTarget is the -t argument for exactly this session (and its active
+// pane). A bare name also matches any session it's a prefix of, so killing
+// "feat_login" could kill "feat_login2".
+func SessionTarget(name string) string { return "=" + name + ":" }
+
+// sendText types text into a session as is, without Enter.
+func sendText(name, text string) error {
+	// tmux reads a trailing ; as its command separator, even with -l.
+	if strings.HasSuffix(text, ";") {
+		text = strings.TrimSuffix(text, ";") + `\;`
+	}
+	// -l stops tmux interpreting key names; -- lets text start with a dash.
+	return tmuxRun("send-keys", "-t", SessionTarget(name), "-l", "--", text)
 }
 
-func tmuxOutput(args ...string) ([]byte, error) {
-	return exec.Command("tmux", args...).Output()
+// pane is what one look at a session's pane shows.
+type pane struct {
+	dead       bool // the process exited (remain-on-exit keeps the pane)
+	exitStatus int
+	flavor     agentFlavor // of the command running now
+	snapshot   string
 }
 
-func tmuxCombinedOutput(args ...string) ([]byte, error) {
-	return exec.Command("tmux", args...).CombinedOutput()
+// readPane reads a session's state and output with one tmux process.
+// captureArgs are extra capture-pane flags. It fails when the session is gone:
+// display-message alone succeeds then, but capture-pane doesn't.
+func readPane(name string, captureArgs ...string) (pane, error) {
+	target := SessionTarget(name)
+	args := append([]string{
+		"display-message", "-t", target, "-p", "#{pane_dead},#{pane_dead_status},#{pane_current_command}", ";",
+		"capture-pane", "-t", target, "-p",
+	}, captureArgs...)
+	out, err := tmuxOutput(args...)
+	if err != nil {
+		return pane{}, err
+	}
+	state, snapshot, _ := strings.Cut(string(out), "\n")
+	p := pane{snapshot: trimSnapshot(snapshot)}
+	if parts := strings.SplitN(state, ",", 3); len(parts) == 3 {
+		p.dead = parts[0] == "1"
+		p.exitStatus, _ = strconv.Atoi(parts[1])
+		p.flavor = detectAgentFlavor(parts[2])
+	}
+	return p, nil
+}
+
+// status is the pane's agent state, for an agent of the given flavor.
+func (p pane) status(flavor agentFlavor) Status {
+	if p.dead {
+		return detectStatus("", true, p.exitStatus, flavor)
+	}
+	return detectStatus(ansi.Strip(p.snapshot), false, 0, flavor)
 }
 
 // Reconnect checks whether a tmux session for this worktree already exists
@@ -186,51 +235,37 @@ func (a *Agent) Reconnect(workdir, branch, repoRoot, tmuxPrefix string) bool {
 	if current := CurrentTmuxSessionName(); current != "" && current == name {
 		return false
 	}
-	if err := tmuxRun("has-session", "-t", name); err != nil {
+	p, err := readPane(name, "-e", "-S", "-200")
+	if err != nil {
 		return false
 	}
-	// Query pane state before taking the lock (name is a local var, no shared state)
-	deadOut, _ := tmuxOutput("display-message", "-t", name, "-p", "#{pane_dead},#{pane_dead_status},#{pane_current_command}")
-	deadStr := strings.TrimSpace(string(deadOut))
-
 	initialStatus := StatusRunning
-	flavor := agentFlavorUnknown
-	if parts := strings.SplitN(deadStr, ",", 3); len(parts) >= 2 {
-		if parts[0] == "1" {
-			code, _ := strconv.Atoi(parts[1])
-			if code == 0 {
-				initialStatus = StatusDone
-			} else {
-				initialStatus = StatusError
-			}
-		}
-		if len(parts) == 3 {
-			flavor = detectAgentFlavor(parts[2])
-		}
+	if p.dead {
+		initialStatus = p.status(p.flavor)
 	}
 
 	a.mu.Lock()
 	a.sessionName = name
 	a.status = initialStatus
-	a.flavor = flavor
+	a.flavor = p.flavor
 	a.stopPoll = make(chan struct{})
 	a.pendingStatus = StatusIdle
 	a.pendingStatusCount = 0
 	stop := a.stopPoll
 	a.mu.Unlock()
 
-	_ = tmuxRun("set-option", "-t", name, "mouse", "on")
+	target := SessionTarget(name)
+	_ = tmuxRun("set-option", "-t", target, "mouse", "on")
 	if tmuxPrefix != "" {
-		_ = tmuxRun("set-option", "-t", name, "prefix", tmuxPrefix)
+		_ = tmuxRun("set-option", "-t", target, "prefix", tmuxPrefix)
 	}
 
 	if initialStatus == StatusRunning {
 		go a.pollLoop(stop)
 	} else {
 		// The agent already exited: show its last output instead of an empty pane.
-		snapOut, _ := tmuxOutput("capture-pane", "-t", name, "-p", "-e", "-S", "-200")
 		a.mu.Lock()
-		a.snapshot = trimSnapshot(string(snapOut))
+		a.snapshot = p.snapshot
 		a.mu.Unlock()
 	}
 	return true
@@ -268,8 +303,9 @@ func (a *Agent) Start(workdir, command, branch, repoRoot, tmuxPrefix string) err
 	name := SessionNameFor(repoRoot, branch, workdir)
 
 	// Kill any stale orphan session from a previous crash
-	if err := tmuxRun("has-session", "-t", name); err == nil {
-		_ = tmuxRun("kill-session", "-t", name)
+	target := SessionTarget(name)
+	if err := tmuxRun("has-session", "-t", target); err == nil {
+		_ = tmuxRun("kill-session", "-t", target)
 	}
 
 	out, err := tmuxCombinedOutput("new-session", "-d", "-s", name, "-c", workdir, "-x", "220", "-y", "50")
@@ -278,11 +314,11 @@ func (a *Agent) Start(workdir, command, branch, repoRoot, tmuxPrefix string) err
 	}
 
 	// Keep pane alive after the process exits so we can read the exit status
-	_ = tmuxRun("set-option", "-t", name, "remain-on-exit", "on")
-	_ = tmuxRun("set-option", "-t", name, "mouse", "on")
-	_ = tmuxRun("set-option", "-t", name, "history-limit", "5000")
+	_ = tmuxRun("set-option", "-t", target, "remain-on-exit", "on")
+	_ = tmuxRun("set-option", "-t", target, "mouse", "on")
+	_ = tmuxRun("set-option", "-t", target, "history-limit", "5000")
 	if tmuxPrefix != "" {
-		_ = tmuxRun("set-option", "-t", name, "prefix", tmuxPrefix)
+		_ = tmuxRun("set-option", "-t", target, "prefix", tmuxPrefix)
 	}
 
 	launchCmd := strings.TrimSpace(command)
@@ -291,12 +327,12 @@ func (a *Agent) Start(workdir, command, branch, repoRoot, tmuxPrefix string) err
 	}
 
 	flavor := detectAgentFlavor(launchCmd)
-	if err := tmuxRun("send-keys", "-t", name, "-l", launchCmd); err != nil {
-		_ = tmuxRun("kill-session", "-t", name)
+	if err := sendText(name, launchCmd); err != nil {
+		_ = tmuxRun("kill-session", "-t", target)
 		return fmt.Errorf("tmux send-keys: %w", err)
 	}
-	if err := tmuxRun("send-keys", "-t", name, "Enter"); err != nil {
-		_ = tmuxRun("kill-session", "-t", name)
+	if err := tmuxRun("send-keys", "-t", target, "Enter"); err != nil {
+		_ = tmuxRun("kill-session", "-t", target)
 		return fmt.Errorf("tmux send-keys enter: %w", err)
 	}
 
@@ -321,9 +357,8 @@ func (a *Agent) Send(text string) {
 	if name == "" {
 		return
 	}
-	// -l sends literal characters, preventing tmux from interpreting key names
-	_ = tmuxRun("send-keys", "-t", name, "-l", text)
-	_ = tmuxRun("send-keys", "-t", name, "Enter")
+	_ = sendText(name, text)
+	_ = tmuxRun("send-keys", "-t", SessionTarget(name), "Enter")
 }
 
 // Press sends one key to the agent without Enter, e.g. a menu choice "2".
@@ -334,7 +369,7 @@ func (a *Agent) Press(key string) {
 	if name == "" {
 		return
 	}
-	_ = tmuxRun("send-keys", "-t", name, "-l", key)
+	_ = sendText(name, key)
 }
 
 // Kill terminates the tmux session and stops polling.
@@ -347,7 +382,7 @@ func (a *Agent) Kill() {
 	}
 
 	a.stopPolling()
-	_ = tmuxRun("kill-session", "-t", name)
+	_ = tmuxRun("kill-session", "-t", SessionTarget(name))
 
 	a.mu.Lock()
 	a.status = StatusIdle
@@ -371,7 +406,7 @@ func (a *Agent) Reset() {
 
 	a.stopPolling()
 	if name != "" {
-		_ = tmuxRun("kill-session", "-t", name)
+		_ = tmuxRun("kill-session", "-t", SessionTarget(name))
 	}
 
 	a.mu.Lock()
@@ -440,8 +475,9 @@ func (a *Agent) tick() (bool, bool, Status) {
 		return false, false, StatusIdle
 	}
 
-	// Read pane_dead and exit status set by remain-on-exit
-	deadOut, err := tmuxOutput("display-message", "-t", name, "-p", "#{pane_dead},#{pane_dead_status},#{pane_current_command}")
+	// Visible screen plus 200 lines of scrollback, with ANSI colour codes. A dead
+	// pane is captured once more so its final output stays visible.
+	p, err := readPane(name, "-e", "-S", "-200")
 	if err != nil {
 		// Session disappeared without remain-on-exit — treat as done.
 		a.mu.Lock()
@@ -456,23 +492,6 @@ func (a *Agent) tick() (bool, bool, Status) {
 		}
 		return false, true, StatusDone
 	}
-	deadStr := strings.TrimSpace(string(deadOut))
-
-	paneDead := false
-	paneDeadStatus := 0
-	paneCurrentCommand := ""
-	if parts := strings.SplitN(deadStr, ",", 3); len(parts) >= 2 {
-		paneDead = parts[0] == "1"
-		paneDeadStatus, _ = strconv.Atoi(parts[1])
-		if len(parts) == 3 {
-			paneCurrentCommand = parts[2]
-		}
-	}
-
-	// Capture visible screen plus 200 lines of scrollback (with ANSI color codes).
-	// A dead pane is captured once more so its final output stays visible.
-	snapOut, _ := tmuxOutput("capture-pane", "-t", name, "-p", "-e", "-S", "-200")
-	snapshot := trimSnapshot(string(snapOut))
 
 	a.mu.Lock()
 	if a.sessionName != name {
@@ -480,15 +499,11 @@ func (a *Agent) tick() (bool, bool, Status) {
 		a.mu.Unlock()
 		return false, false, StatusIdle
 	}
-	if flavor := detectAgentFlavor(paneCurrentCommand); flavor != agentFlavorUnknown {
-		a.flavor = flavor
+	if p.flavor != agentFlavorUnknown {
+		a.flavor = p.flavor
 	}
-	newStatus := detectStatus("", paneDead, paneDeadStatus, a.flavor)
-	if !paneDead {
-		plainSnapshot := ansi.Strip(snapshot)
-		newStatus = detectStatus(plainSnapshot, false, 0, a.flavor)
-	}
-	if !paneDead && a.snapshot != snapshot {
+	newStatus := p.status(a.flavor)
+	if !p.dead && a.snapshot != p.snapshot {
 		a.lastSnapshotChange = time.Now()
 	}
 	if newStatus == StatusRunning &&
@@ -503,9 +518,9 @@ func (a *Agent) tick() (bool, bool, Status) {
 		&a.pendingStatus,
 		&a.pendingStatusCount,
 	)
-	changed := a.status != newStatus || a.snapshot != snapshot
-	if snapshot != "" || !paneDead {
-		a.snapshot = snapshot
+	changed := a.status != newStatus || a.snapshot != p.snapshot
+	if p.snapshot != "" || !p.dead {
+		a.snapshot = p.snapshot
 	}
 	a.status = newStatus
 	cb := a.onChange
@@ -711,39 +726,9 @@ func trimSnapshot(s string) string {
 // without instantiating a full Agent. Returns the status string and whether the
 // session is active. This is used by the `canopy status --json` subcommand.
 func ProbeSession(sessionName string) (status string, active bool) {
-	if err := tmuxRun("has-session", "-t", sessionName); err != nil {
-		return "idle", false
-	}
-
-	deadOut, err := tmuxOutput("display-message", "-t", sessionName, "-p", "#{pane_dead},#{pane_dead_status},#{pane_current_command}")
+	p, err := readPane(sessionName, "-S", "-50")
 	if err != nil {
-		return "idle", false
+		return StatusIdle.String(), false
 	}
-	deadStr := strings.TrimSpace(string(deadOut))
-
-	paneDead := false
-	paneDeadStatus := 0
-	flavor := agentFlavorUnknown
-
-	if parts := strings.SplitN(deadStr, ",", 3); len(parts) >= 2 {
-		paneDead = parts[0] == "1"
-		paneDeadStatus, _ = strconv.Atoi(parts[1])
-		if len(parts) == 3 {
-			flavor = detectAgentFlavor(parts[2])
-		}
-	}
-
-	if paneDead {
-		if paneDeadStatus == 0 {
-			return "done", true
-		}
-		return "error", true
-	}
-
-	// Capture pane and check for waiting prompts.
-	snapOut, _ := tmuxOutput("capture-pane", "-t", sessionName, "-p", "-S", "-50")
-	snapshot := trimSnapshot(string(snapOut))
-	plainSnapshot := ansi.Strip(snapshot)
-	detected := detectStatus(plainSnapshot, false, 0, flavor)
-	return detected.String(), true
+	return p.status(p.flavor).String(), true
 }

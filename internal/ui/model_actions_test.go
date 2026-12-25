@@ -14,7 +14,7 @@ func TestBuildTmuxAttachCommandOutsideTmux(t *testing.T) {
 		t.Fatalf("buildTmuxAttachCommand() error = %v", err)
 	}
 
-	if got, want := cmd.Args, []string{"tmux", "attach-session", "-t", "canopy_session"}; !reflect.DeepEqual(got, want) {
+	if got, want := cmd.Args, []string{"tmux", "attach-session", "-t", "=canopy_session:"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("buildTmuxAttachCommand() args = %v, want %v", got, want)
 	}
 	if cmd.Env != nil {
@@ -37,7 +37,7 @@ func TestBuildTmuxAttachCommandInsideTmux(t *testing.T) {
 		t.Fatalf("buildTmuxAttachCommand() error = %v", err)
 	}
 
-	if got, want := cmd.Args, []string{"tmux", "-S", "/tmp/tmux-1000/custom.sock", "attach-session", "-t", "canopy_session"}; !reflect.DeepEqual(got, want) {
+	if got, want := cmd.Args, []string{"tmux", "-S", "/tmp/tmux-1000/custom.sock", "attach-session", "-t", "=canopy_session:"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("buildTmuxAttachCommand() args = %v, want %v", got, want)
 	}
 	if containsEnvVar(cmd.Env, "TMUX=") {
