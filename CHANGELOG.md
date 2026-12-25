@@ -6,6 +6,8 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
+- Fixed: Canopy could crash on agent output that used colour index 0 or a truecolor value with no red, and showed other 256-colour and truecolor text in the wrong colours. Both now map to the theme (`output_colors: "adaptive"`, the default).
+
 ## 0.8.0 (2026-11-28)
 
 - A calmer dashboard: no panel boxes, compact one-line worktree rows in a stable order, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The header says `▲ 1  w` only when a waiting agent is out of view.

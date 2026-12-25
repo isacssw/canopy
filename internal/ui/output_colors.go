@@ -65,34 +65,34 @@ func remapSGR(params ansi.Params, theme Theme) string {
 		return "\x1b[0m"
 	}
 
-	values := make([]int, 0, len(params))
-	params.ForEach(0, func(_ int, param int, _ bool) {
-		values = append(values, param)
-	})
-
-	parts := make([]string, 0, len(values))
-	for i := 0; i < len(values); i++ {
-		p := values[i]
+	parts := make([]string, 0, len(params))
+	for i := 0; i < len(params); i++ {
+		p := params[i].Param(0)
 		switch {
-		case p == 38 || p == 58:
+		case p == 38 || p == 48 || p == 58:
+			// ReadStyleColor takes the parameters from the 38 on and returns how
+			// many it used, the 38 included.
 			var c color.Color
-			read := ansi.ReadStyleColor(params[i+1:], &c)
+			read := ansi.ReadStyleColor(params[i:], &c)
 			if read <= 0 {
 				parts = append(parts, strconv.Itoa(p))
 				continue
 			}
-			rgb := nearestSemanticColor(c, theme)
-			parts = append(parts, rgbSGRParams(p, rgb)...)
-			i += read
-		case p == 48:
-			var c color.Color
-			read := ansi.ReadStyleColor(params[i+1:], &c)
-			if read <= 0 {
-				parts = append(parts, strconv.Itoa(p))
-				continue
+			i += read - 1
+			switch {
+			case p == 48:
+				parts = append(parts, "49")
+			case c != nil: // nil when the sequence names no colour (38;0)
+				parts = append(parts, rgbSGRParams(p, nearestSemanticColor(c, theme))...)
 			}
-			parts = append(parts, "49")
-			i += read
+		case params[i].HasMore():
+			// Keep sub-parameters together: 4:3 is a curly underline.
+			sub := strconv.Itoa(p)
+			for params[i].HasMore() && i+1 < len(params) {
+				i++
+				sub += ":" + strconv.Itoa(params[i].Param(0))
+			}
+			parts = append(parts, sub)
 		case p == 39:
 			parts = append(parts, rgbSGRParams(38, themeColorToRGB(theme.Fg))...)
 		case p == 2:
@@ -123,6 +123,9 @@ func remapSGR(params ansi.Params, theme Theme) string {
 		}
 	}
 
+	if len(parts) == 0 {
+		return "" // an empty SGR would be a reset
+	}
 	return "\x1b[" + strings.Join(parts, ";") + "m"
 }
 
