@@ -114,15 +114,15 @@ func TestKeyThatDoesNotApplySaysWhy(t *testing.T) {
 	}
 }
 
-func TestNextWaitingJumpsAndClearsBadge(t *testing.T) {
+func TestNextWaitingJumps(t *testing.T) {
 	m := newTestModel(100, 30,
 		entry{wt: worktree.Worktree{Path: "/tmp/a", Branch: "feat/a"}, agent: agent.NewWithState(agent.StatusRunning, "x")},
 		entry{wt: worktree.Worktree{Path: "/tmp/b", Branch: "feat/b"}, agent: agent.NewWithState(agent.StatusRunning, "x")},
-		entry{wt: worktree.Worktree{Path: "/tmp/c", Branch: "feat/c"}, agent: agent.NewWithState(agent.StatusWaiting, "x"), unread: true},
+		entry{wt: worktree.Worktree{Path: "/tmp/c", Branch: "feat/c"}, agent: agent.NewWithState(agent.StatusWaiting, "x")},
 	)
 	m.handleKey(keyMsg("w"))
-	if m.cursor != 2 || m.entries[2].unread {
-		t.Fatalf("w: cursor = %d unread = %v, want 2 and cleared", m.cursor, m.entries[2].unread)
+	if m.cursor != 2 {
+		t.Fatalf("w: cursor = %d, want 2", m.cursor)
 	}
 }
 

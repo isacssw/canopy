@@ -179,5 +179,5 @@ func (m *SetupModel) View() string {
 	if m.st.plain {
 		return frame
 	}
-	return paintTheme(frame, m.theme)
+	return newPainter(m.theme).paint(frame)
 }

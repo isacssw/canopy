@@ -6,7 +6,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/isacssw/canopy/internal/agent"
 )
@@ -24,7 +23,10 @@ func (m *Model) paint(frame string) string {
 	if m.st.plain || (m.cfg != nil && m.cfg.TerminalBackground) {
 		return frame
 	}
-	return paintTheme(frame, m.theme)
+	if m.painter == nil {
+		m.painter = newPainter(m.theme)
+	}
+	return m.painter.paint(frame)
 }
 
 func (m *Model) frame() string {
@@ -69,22 +71,31 @@ func (m *Model) renderDashboard(l layout) string {
 }
 
 func (m *Model) renderBody(l layout) string {
-	right := func(w, h int) string {
+	right := func(w, h int) []string {
 		if m.showingDiff() {
 			return m.renderDiffPane(w, h)
 		}
 		return m.renderOutputPane(w, h)
 	}
-	var body string
+	var rows []string
 	switch {
 	case l.single && (m.showOutput || m.showingDiff()):
-		body = right(l.outputW, l.bodyH)
+		rows = right(l.outputW, l.bodyH)
 	case l.single:
-		body = m.renderList(l.listW, l.bodyH)
+		rows = m.renderList(l.listW, l.bodyH)
 	default:
-		body = lipgloss.JoinHorizontal(lipgloss.Top, m.renderList(l.listW, l.bodyH), m.divider(l.bodyH), right(l.outputW, l.bodyH))
+		// Every row of a pane is exactly as wide as the pane, so rows line up. The
+		// rule between the panes starts under the blank first row.
+		rows = m.renderList(l.listW, l.bodyH)
+		rule := " "
+		for i, r := range right(l.outputW, l.bodyH) {
+			rows[i] += rule + r
+			if i == 0 {
+				rule = m.st.subtle.Render("│")
+			}
+		}
 	}
-	return body
+	return strings.Join(rows, "\n")
 }
 
 func (m *Model) headerContext() string {
@@ -110,7 +121,7 @@ func (m *Model) renderHeader(context, right string) string {
 	if context != "" {
 		left += "  " + m.st.muted.Render(context)
 	}
-	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
+	gap := m.width - cells(left) - cells(right) - 2
 	if gap < 2 {
 		right, gap = "", 0
 	}
@@ -137,7 +148,7 @@ func (m *Model) hiddenWaiting() string {
 // listTop is the screen row of the first worktree: header plus one blank row.
 const listTop = 2
 
-func (m *Model) renderList(w, h int) string {
+func (m *Model) renderList(w, h int) []string {
 	perPage := max(1, h-1) // one line per worktree under the pane's blank row
 	if len(m.entries) > perPage {
 		perPage = max(1, h-2) // leave room for "↓ N more"
@@ -162,16 +173,41 @@ func (m *Model) renderList(w, h int) string {
 	if more := len(m.entries) - end; more > 0 {
 		lines = append(lines, "  "+m.st.muted.Render(fmt.Sprintf("↓ %d more", more)))
 	}
-	return m.pane("", "", lines, w, h, 0)
+	return m.pane("", lines, w, h, 0)
+}
+
+// rowKey is everything a worktree row shows.
+type rowKey struct {
+	branch   string
+	status   agent.Status
+	selected bool
+	deleting bool
+	secsLeft int // while deleting
+	w        int
 }
 
 // worktreeRow renders entry i as one line of exactly w cells: rail, state
-// symbol, branch, and a badge on the right.
+// symbol, branch, and a badge on the right. Rows rarely change between frames,
+// so drawn ones are kept.
 func (m *Model) worktreeRow(i, w int) string {
 	e := m.entries[i]
-	sel := i == m.cursor
-	status := e.agent.Status()
+	k := rowKey{branch: branchLabel(e.wt), status: e.agent.Status(), selected: i == m.cursor, w: w}
+	if m.pendingDelete != nil && m.pendingDelete.wtPath == e.wt.Path {
+		k.deleting, k.secsLeft = true, m.pendingDelete.secsLeft
+	}
+	row, ok := m.rows[k]
+	if !ok {
+		if len(m.rows) >= 1024 {
+			clear(m.rows)
+		}
+		row = m.drawRow(k)
+		m.rows[k] = row
+	}
+	return row
+}
 
+func (m *Model) drawRow(k rowKey) string {
+	w, sel := k.w, k.selected
 	bg := lipgloss.NewStyle()
 	fg := m.st.fg
 	rail := " "
@@ -179,26 +215,26 @@ func (m *Model) worktreeRow(i, w int) string {
 		bg, fg = m.st.selRow, m.st.selFg
 		rail = m.st.selRail.Render("▌")
 	}
-	state := m.st.stateStyle(status, sel)
+	state := m.st.stateStyle(k.status, sel)
 
 	badge := ""
-	if m.pendingDelete != nil && m.pendingDelete.wtPath == e.wt.Path {
+	if k.deleting {
 		// The row turns red and counts down; the footer has the undo key.
-		badge = m.onRow(m.st.errorS, sel).Render(fmt.Sprintf("%ds", m.pendingDelete.secsLeft))
+		badge = m.onRow(m.st.errorS, sel).Render(fmt.Sprintf("%ds", k.secsLeft))
 		fg = m.onRow(m.st.errorS, sel)
 	}
 
 	room := w - 5 // rail, space, symbol, space, and one cell before the divider
 	if badge != "" {
-		room -= ansi.StringWidth(badge) + 2
+		room -= cells(badge) + 2
 	}
-	branch := truncateMiddle(branchLabel(e.wt), max(1, room))
-	line := rail + bg.Render(" ") + state.Render(stateIcon(status)) + bg.Render(" ") + fg.Render(branch)
+	branch := truncateMiddle(k.branch, max(1, room))
+	line := rail + bg.Render(" ") + state.Render(stateIcon(k.status)) + bg.Render(" ") + fg.Render(branch)
 	if badge != "" {
-		gap := w - ansi.StringWidth(line) - ansi.StringWidth(badge) - 1
+		gap := w - cells(line) - cells(badge) - 1
 		line += bg.Render(strings.Repeat(" ", max(1, gap))) + badge
 	}
-	if n := ansi.StringWidth(line); n < w {
+	if n := cells(line); n < w {
 		line += bg.Render(strings.Repeat(" ", w-n))
 	}
 	return m.st.selLine(fitLine(line, w), sel)
@@ -212,10 +248,10 @@ func (m *Model) onRow(s lipgloss.Style, sel bool) lipgloss.Style {
 	return s
 }
 
-func (m *Model) renderOutputPane(w, h int) string {
+func (m *Model) renderOutputPane(w, h int) []string {
 	e := m.selected()
 	if e == nil || m.onlyMainIdle() {
-		return m.pane("", "", []string{m.st.muted.Render("No agents yet")}, w, h, 2)
+		return m.pane("", []string{m.st.muted.Render("No agents yet")}, w, h, 2)
 	}
 	status := e.agent.Status()
 	snap, exit := cleanSnapshot(e.agent.Snapshot())
@@ -224,18 +260,18 @@ func (m *Model) renderOutputPane(w, h int) string {
 	if snap == "" {
 		body = m.emptyStateLines(e, exit)
 	} else {
-		body = strings.Split(m.outputVP.View(), "\n")
+		body = m.visibleOutput()
 	}
 	// Side by side, the selected row already names the agent and its state, so
 	// the output has no title. Alone (narrow windows) it needs one.
 	if !m.layout().single {
-		return m.pane("", "", body, w, h, 2)
+		return m.pane("", body, w, h, 2)
 	}
 	title := "  " + m.st.stateStyle(status, false).Render(stateIcon(status)) + " " + m.st.title.Render(branchLabel(e.wt))
 	if code := exitLabel(exit); snap == "" && status == agent.StatusError && code != "" {
 		title += m.st.muted.Render(" · " + code) // otherwise the output already ends with it
 	}
-	return m.pane(title, "", body, w, h, 2)
+	return m.pane(title, body, w, h, 2)
 }
 
 func (m *Model) onlyMainIdle() bool {
@@ -346,17 +382,17 @@ func (m *Model) renderFooter() string {
 	}
 	right := m.footerStatus()
 	helpKey := m.st.key(m.keys.Help.Help().Key) + " " + m.st.keyDesc.Render(m.keys.Help.Help().Desc)
-	room := m.width - ansi.StringWidth(right) - ansi.StringWidth(helpKey) - 6
+	room := m.width - cells(right) - cells(helpKey) - 6
 	left := "  " + m.shortHelp(m.footerBindings(), room)
 	if left != "  " {
 		left += "   "
 	}
 	left += helpKey
-	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
+	gap := m.width - cells(left) - cells(right) - 2
 	if gap < 1 {
 		// Not enough room for both: the message wins; keys come back when it clears.
 		left = "  " + helpKey
-		gap = m.width - ansi.StringWidth(left) - ansi.StringWidth(right) - 2
+		gap = m.width - cells(left) - cells(right) - 2
 	}
 	return fitLine(left+strings.Repeat(" ", max(1, gap))+right, m.width)
 }
@@ -383,7 +419,7 @@ func (m *Model) renderPrompt() string {
 	}
 	head := "  " + m.st.accent.Render(label) + " " + m.st.accent.Render("›") + " "
 	// A steady input width, so the keys don't move while you type.
-	room := m.width - ansi.StringWidth(head) - ansi.StringWidth(keys) - 6
+	room := m.width - cells(head) - cells(keys) - 6
 	m.input.Width = max(4, min(room, 32))
 	line := head + m.input.View() + "   " + keys
 	return fitLine(line, m.width)
@@ -400,7 +436,7 @@ func (m *Model) shortHelp(bindings []key.Binding, width int) string {
 		if used > 0 {
 			item = "   " + item
 		}
-		w := ansi.StringWidth(item)
+		w := cells(item)
 		if used+w > width {
 			break
 		}
@@ -461,9 +497,9 @@ func (m *Model) footerStatus() string {
 
 // renderDiffPane shows the selected worktree's diff where its output was: up
 // to three files (the selected one marked), then the patch.
-func (m *Model) renderDiffPane(w, h int) string {
+func (m *Model) renderDiffPane(w, h int) []string {
 	if len(m.diffFiles) == 0 {
-		return m.pane("", "", []string{m.st.muted.Render("No changes")}, w, h, 2)
+		return m.pane("", []string{m.st.muted.Render("No changes")}, w, h, 2)
 	}
 	var lines []string
 	start := 0
@@ -488,15 +524,15 @@ func (m *Model) renderDiffPane(w, h int) string {
 		if f.Status == "R" && f.OldName != "" {
 			name = f.OldName + " → " + f.Name
 		}
-		name = truncateMiddle(name, max(8, w-12-ansi.StringWidth(stat)))
+		name = truncateMiddle(name, max(8, w-12-cells(stat)))
 		lines = append(lines, mark+ns.Render(name)+"  "+stat)
 	}
 	if rest := len(m.diffFiles) - (end - start); rest > 0 {
 		lines = append(lines, m.st.muted.Render(fmt.Sprintf("  %d of %d files", m.diffCursor+1, len(m.diffFiles))))
 	}
 	lines = append(lines, "")
-	lines = append(lines, strings.Split(m.diffFileVP.View(), "\n")...)
-	return m.pane("", "", lines, w, h, 2)
+	lines = append(lines, m.visibleDiff()...)
+	return m.pane("", lines, w, h, 2)
 }
 
 // ── Text helpers ─────────────────────────────────────────────────────────────
@@ -505,7 +541,7 @@ func truncateMiddle(s string, maxWidth int) string {
 	if maxWidth <= 0 {
 		return ""
 	}
-	if lipgloss.Width(s) <= maxWidth {
+	if cells(s) <= maxWidth {
 		return s
 	}
 	const ellipsis = "…"
@@ -525,7 +561,7 @@ func takePrefixWidth(s string, maxWidth int) string {
 	var b strings.Builder
 	width := 0
 	for _, r := range s {
-		rw := lipgloss.Width(string(r))
+		rw := cells(string(r))
 		if width+rw > maxWidth {
 			break
 		}
@@ -543,7 +579,7 @@ func takeSuffixWidth(s string, maxWidth int) string {
 	width := 0
 	start := len(runes)
 	for start > 0 {
-		rw := lipgloss.Width(string(runes[start-1]))
+		rw := cells(string(runes[start-1]))
 		if width+rw > maxWidth {
 			break
 		}

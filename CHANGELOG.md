@@ -6,6 +6,14 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 
 ## Unreleased
 
+- Fixed: Canopy could crash on agent output that used colour index 0 or a truecolor value with no red, and showed other 256-colour and truecolor text in the wrong colours. Both now map to the theme (`output_colors: "adaptive"`, the default).
+- Fixed: stopping, restarting or deleting an agent could kill another worktree's agent whose branch name starts with the same text (`feat/login` and `feat/login2`), and a worktree without an agent could show that other agent's output.
+- Fixed: a reply that starts with `-` was dropped, and one that ends with `;` lost it.
+- Fixed: an agent whose tmux session was closed outside Canopy stayed "running" with empty output. It's now done and keeps its last output.
+- Fixed: `d` showed unnamed files, wrong counts or nothing with git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, `color.ui=always` or an external diff tool. It also left out new files with non-ASCII names, and split a file in two when its text contained `diff --git`.
+- Fixed: `output_colors` had no effect when set: every value kept the agent's own colours. `plain` and `adaptive` now work.
+- Faster: drawing an update takes about a tenth of the time, agent output shows as soon as Canopy starts instead of half a second later, `d` opens in about half the time, and `canopy status` is over three times faster with a dozen worktrees.
+
 ## 0.8.0 (2026-11-28)
 
 - A calmer dashboard: no panel boxes, compact one-line worktree rows in a stable order, state as symbols, and a footer with only the keys that matter for the selected agent plus `? help`. The header says `▲ 1  w` only when a waiting agent is out of view.

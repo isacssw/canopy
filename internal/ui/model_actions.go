@@ -39,12 +39,11 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 	// Snapshot state on the UI goroutine; the command runs elsewhere.
 	type entryState struct {
 		agent      *agent.Agent
-		unread     bool
 		prevStatus agent.Status
 	}
 	stateMap := map[string]entryState{}
 	for _, e := range m.entries {
-		stateMap[e.wt.Path] = entryState{e.agent, e.unread, e.prevStatus}
+		stateMap[e.wt.Path] = entryState{e.agent, e.prevStatus}
 	}
 	cfg := m.cfg
 	return func() tea.Msg {
@@ -52,8 +51,8 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 		if err != nil {
 			return errMsg{err}
 		}
-		entries := make([]entry, 0, len(wts))
-		for _, wt := range wts {
+		entries := make([]entry, len(wts))
+		worktree.Each(wts, func(i int, wt worktree.Worktree) {
 			st, ok := stateMap[wt.Path]
 			if !ok {
 				a := agent.New()
@@ -61,8 +60,8 @@ func (m *Model) refreshWorktreesThen(done, selPath string) tea.Cmd {
 				a.SetIdleTimeout(cfg.IdleTimeoutSecs)
 				st = entryState{agent: a, prevStatus: a.Status()}
 			}
-			entries = append(entries, entry{wt: wt, agent: st.agent, unread: st.unread, prevStatus: st.prevStatus})
-		}
+			entries[i] = entry{wt: wt, agent: st.agent, prevStatus: st.prevStatus}
+		})
 		return worktreesRefreshedMsg{entries: entries, done: done, selPath: selPath}
 	}
 }
@@ -94,10 +93,10 @@ func (m *Model) killAgent() tea.Cmd {
 	if e == nil {
 		return nil
 	}
-	ag, wtPath := e.agent, e.wt.Path
+	ag := e.agent
 	return tea.Batch(m.startBusy("stopping agent"), func() tea.Msg {
 		ag.Kill()
-		return killDoneMsg{wtPath: wtPath}
+		return killDoneMsg{}
 	})
 }
 
@@ -139,7 +138,7 @@ var currentTmuxSocketPath = func() (string, error) {
 
 func buildTmuxAttachCommand(name string) (*exec.Cmd, error) {
 	if os.Getenv("TMUX") == "" {
-		return exec.Command("tmux", "attach-session", "-t", name), nil
+		return exec.Command("tmux", "attach-session", "-t", agent.SessionTarget(name)), nil
 	}
 
 	socket, err := currentTmuxSocketPath()
@@ -147,7 +146,7 @@ func buildTmuxAttachCommand(name string) (*exec.Cmd, error) {
 		return nil, err
 	}
 
-	cmd := exec.Command("tmux", "-S", socket, "attach-session", "-t", name)
+	cmd := exec.Command("tmux", "-S", socket, "attach-session", "-t", agent.SessionTarget(name))
 	env := os.Environ()
 	filtered := env[:0]
 	for _, entry := range env {

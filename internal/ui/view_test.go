@@ -40,7 +40,7 @@ func demoEntries() []entry {
 	return []entry{
 		{wt: worktree.Worktree{Path: "/tmp/project", Branch: "main", IsMain: true}, agent: agent.NewWithState(agent.StatusIdle, "")},
 		{wt: worktree.Worktree{Path: "/tmp/feat-retry", Branch: "feat/retry-backoff", BaseBranch: "main"},
-			agent: agent.NewWithState(agent.StatusWaiting, previewSnapshot), unread: true},
+			agent: agent.NewWithState(agent.StatusWaiting, previewSnapshot)},
 		{wt: worktree.Worktree{Path: "/tmp/fix-login", Branch: "fix/login-timeout", BaseBranch: "main"},
 			agent: agent.NewWithState(agent.StatusRunning, "✶ Thinking…")},
 		{wt: worktree.Worktree{Path: "/tmp/feat-dark", Branch: "feat/a-very-long-branch-name-for-dark-mode-support", BaseBranch: "main"},
@@ -349,11 +349,7 @@ func TestThemeChangeRecoloursOpenDiff(t *testing.T) {
 	}}})
 	m.handleKey(keyMsg("t"))
 	m.handleKey(keyMsg("j")) // preview canopy-light
-	if m.diffFileVP.View() == "" || !strings.Contains(colorDiff("+b", m.theme), "") {
-		t.Fatal("diff should stay rendered")
-	}
-	want := colorDiff("@@ -1 +1 @@\n-a\n+b", m.theme)
-	if !strings.Contains(m.diffFileVP.View(), strings.Split(want, "\n")[2]) {
+	if !strings.Contains(strings.Join(m.visibleDiff(), "\n"), colorDiffLine("+b", m.theme)) {
 		t.Fatalf("diff patch kept the previous theme's colours")
 	}
 }

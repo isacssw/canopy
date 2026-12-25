@@ -20,7 +20,7 @@ type Config struct {
 	AgentCommand    string         `json:"agent_command"`    // legacy, kept for compat
 	Agents          []AgentProfile `json:"agents,omitempty"` // new
 	RepoRoot        string         `json:"repo_root"`
-	LeftPanelWidth  int            `json:"left_panel_width,omitempty"`  // 0 = default 38
+	LeftPanelWidth  int            `json:"left_panel_width,omitempty"`  // 0 = fit the longest branch, 24–36
 	Theme           string         `json:"theme,omitempty"`             // see `canopy --help`; "" = canopy
 	OutputColors    string         `json:"output_colors,omitempty"`     // "", "preserve", "plain", "adaptive"
 	IdleTimeoutSecs int            `json:"idle_timeout_secs,omitempty"` // 0 = disabled
