@@ -21,6 +21,22 @@ func TestResolveOutputColorModeHonorsExplicitConfig(t *testing.T) {
 	}
 }
 
+func TestOutputColorsSettingIsApplied(t *testing.T) {
+	const red = "\x1b[31merror\x1b[0m"
+	want := map[string]string{
+		"plain":    "error",
+		"preserve": red + "\x1b[0m",
+		"adaptive": "\x1b[38;2;242;119;122merror\x1b[0m\x1b[0m",
+		"":         "\x1b[38;2;242;119;122merror\x1b[0m\x1b[0m",
+	}
+	for setting, want := range want {
+		m := New(&config.Config{RepoRoot: "/tmp/project", OutputColors: setting})
+		if got := rendered(m, red); got != want {
+			t.Errorf("output_colors %q draws %q, want %q", setting, got, want)
+		}
+	}
+}
+
 func TestResolveOutputColorModePlainUnderNoColor(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	if got := resolveOutputColorMode(&config.Config{}, ThemeByName("")); got != outputColorModePlain {

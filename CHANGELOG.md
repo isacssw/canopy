@@ -11,6 +11,8 @@ A `feat` or `fix` PR adds a line under **Unreleased** describing the change from
 - Fixed: a reply that starts with `-` was dropped, and one that ends with `;` lost it.
 - Fixed: an agent whose tmux session was closed outside Canopy stayed "running" with empty output. It's now done and keeps its last output.
 - Fixed: `d` showed unnamed files, wrong counts or nothing with git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, `color.ui=always` or an external diff tool. It also left out new files with non-ASCII names, and split a file in two when its text contained `diff --git`.
+- Fixed: `output_colors` had no effect when set: every value kept the agent's own colours. `plain` and `adaptive` now work.
+- Faster: drawing an update takes about a tenth of the time, `d` opens in about half, and watching agents uses about half the CPU per check.
 
 ## 0.8.0 (2026-11-28)
 

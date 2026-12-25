@@ -158,15 +158,14 @@ type Model struct {
 
 	program *tea.Program
 
-	theme           Theme
-	outputColors    outputColorMode
-	outputColorsSet bool // the config chose output_colors explicitly
-	st              styles
-	painter         *painter          // for theme; nil until first used
-	remapper        *themeRemapper    // for theme; nil until first used
-	rows            map[rowKey]string // drawn worktree rows, for theme
-	reduceMotion    bool
-	pendingDelete   *pendingDeleteState
+	theme         Theme
+	outputColors  outputColorMode
+	st            styles
+	painter       *painter          // for theme; nil until first used
+	remapper      *themeRemapper    // for theme; nil until first used
+	rows          map[rowKey]string // drawn worktree rows, for theme
+	reduceMotion  bool
+	pendingDelete *pendingDeleteState
 }
 
 type outputColorMode string
@@ -198,7 +197,6 @@ func New(cfg *config.Config) *Model {
 		reduceMotion: reduce,
 		spinner:      spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 	}
-	m.outputColorsSet = cfg != nil && cfg.OutputColors != ""
 	m.applyTheme(ThemeByName(themeName))
 	return m
 }
@@ -236,9 +234,7 @@ func (m *Model) applyTheme(t Theme) {
 	m.theme = t
 	m.st = newStyles(t)
 	m.painter, m.remapper, m.rows = nil, nil, map[rowKey]string{}
-	if !m.outputColorsSet {
-		m.outputColors = resolveOutputColorMode(m.cfg, t)
-	}
+	m.outputColors = resolveOutputColorMode(m.cfg, t)
 	m.input.TextStyle = m.st.fg
 	m.input.PlaceholderStyle = m.st.muted
 	m.input.Cursor.Style = m.st.accent
